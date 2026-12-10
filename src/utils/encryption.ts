@@ -72,50 +72,6 @@ async function getDerivedKeyForSalt(salt: Buffer): Promise<Buffer> {
 }
 
 /**
- * Tries to derive key using any available encryption key (for decryption with key rotation)
- * @param {Buffer} salt - Salt buffer
- * @returns {Promise<Buffer|null>} Derived key or null if no key works
- */
-async function getDerivedKeyForSaltAny(salt: Buffer): Promise<Buffer | null> {
-    const saltB64 = salt.toString('base64');
-    if (_keyCache.has(saltB64)) {
-        // Move to end (most recently used)
-        const key = _keyCache.get(saltB64);
-        if (key) {
-            _keyCache.delete(saltB64);
-            _keyCache.set(saltB64, key);
-            return key;
-        }
-    }
-
-    const keys = getEncryptionKeys();
-    if (keys.length === 0) {
-        return null;
-    }
-
-    // Try each key in order (current first, then legacy)
-    for (const keyEnv of keys) {
-        try {
-            const derived = await pbkdf2Async(keyEnv, salt, PBKDF2_ITERATIONS, KEY_LENGTH, 'sha256');
-
-            if (_keyCache.size >= MAX_KEY_CACHE_SIZE) {
-                const firstKey = _keyCache.keys().next().value;
-                if (firstKey) {
-                    _keyCache.delete(firstKey);
-                }
-            }
-
-            _keyCache.set(saltB64, derived);
-            return derived;
-        } catch {
-            // Try next key
-        }
-    }
-
-    return null;
-}
-
-/**
  * Clears the cached encryption key (for testing)
  */
 export function clearEncryptionKeyCache(): void {

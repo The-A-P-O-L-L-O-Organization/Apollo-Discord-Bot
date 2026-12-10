@@ -178,14 +178,4 @@ describe('i18n matrix small plugins plus shared choke points', () => {
         await logLocaleChange({ guildId: 'g1', actor: { id: 'u2', tag: 'M#1' }, oldLocale: 'en-US', newLocale: 'de' }, 'de');
     });
 
-    it('shared config fallback templates resolve per locale', async () => {
-        const { getWelcomeMessage, getDefaultReason, getTicketWelcomeMessage } = await import('../src/config/config.js');
-        // These functions were removed - they only existed in config.ts
-        // expect(getWelcomeMessage('es-ES')).toContain('Welcome');
-        // expect(getWelcomeMessage('es-ES')).toContain('{user}');
-        // expect(getWelcomeMessage('xx-YY')).toBe(getWelcomeMessage('en-US'));
-        // expect(getDefaultReason('de')).toBe('No reason provided');
-        // expect(getDefaultReason('es-ES')).toBe('No reason provided');
-        // expect(getTicketWelcomeMessage('es-ES')).toBe('Thanks for opening a ticket! A staff member will be with you shortly.');
-    });
 });

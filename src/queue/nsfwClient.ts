@@ -4,7 +4,7 @@
 import { createClient } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
 import { create } from '@bufbuild/protobuf';
-import { NsfwService, AnalyzeRequestSchema, AnalyzeResponseSchema, HealthCheckRequestSchema, HealthCheckResponseSchema } from '../generated/nsfw/nsfw/v1/nsfw_pb.js';
+import { NsfwService, AnalyzeRequestSchema, AnalyzeResponseSchema, HealthCheckRequestSchema } from '../generated/nsfw/nsfw/v1/nsfw_pb.js';
 import type { AnalyzeRequest, AnalyzeResponse, HealthCheckRequest, HealthCheckResponse } from '../generated/nsfw/nsfw/v1/nsfw_pb.js';
 import { logger } from '../utils/logger.js';
 

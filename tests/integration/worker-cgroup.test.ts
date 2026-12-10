@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { WorkerHost } from '../../src/core/worker/workerHost.js';
-import { existsSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, rmSync, mkdirSync } from 'node:fs';
 
 describe('Worker cgroup resource limits', () => {
     let host: WorkerHost;
@@ -58,7 +58,7 @@ describe('Worker cgroup resource limits', () => {
         }
 
         const pluginId = 'memory-test-plugin';
-        const workerInfo = await host.startPlugin({
+        await host.startPlugin({
             pluginId,
             dir: '/tmp/test-plugin',
             capabilities: [],
@@ -88,7 +88,7 @@ describe('Worker cgroup resource limits', () => {
         }
 
         const pluginId = 'cleanup-test-plugin';
-        const workerInfo = await host.startPlugin({
+        await host.startPlugin({
             pluginId,
             dir: '/tmp/test-plugin',
             capabilities: [],
@@ -117,7 +117,7 @@ describe('Worker cgroup resource limits', () => {
         }
 
         const pluginId = 'cpu-test-plugin';
-        const workerInfo = await host.startPlugin({
+        await host.startPlugin({
             pluginId,
             dir: '/tmp/test-plugin',
             capabilities: [],

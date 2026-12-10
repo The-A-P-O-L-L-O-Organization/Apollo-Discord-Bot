@@ -30,7 +30,7 @@ describe('EventBus.unsubscribe', () => {
   it('does not affect other handlers for same event', async () => {
     const handler2 = vi.fn()
     const sub1 = await bus.subscribe('test.event', handler)
-    const sub2 = await bus.subscribe('test.event', handler2)
+    await bus.subscribe('test.event', handler2)
 
     await bus.unsubscribe(sub1)
     await bus.publish('test.event', { data: 'test' })

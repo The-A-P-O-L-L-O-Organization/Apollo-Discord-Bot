@@ -174,7 +174,6 @@ const clearCommand: ClearCommand = {
                         const fetched = await channel.messages.fetch({ limit: 100 });
 
                         if (fetched.size === 0) {
-                            hasMore = false;
                             break;
                         }
 

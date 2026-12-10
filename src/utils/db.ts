@@ -2,7 +2,7 @@
 import { config } from '../config/config.js';
 import { getDb } from '../db/knex.js';
 import SqliteDatabase from 'better-sqlite3';
-import { validateGuildData, validateUserData, validateGlobalData, type GuildConfig, type UserConfig, type GlobalConfig } from '../db/schemas.js';
+import { validateGuildData, validateUserData, type GuildConfig, type UserConfig, type GlobalConfig } from '../db/schemas.js';
 
 export type { UserConfig, GuildConfig, GlobalConfig };
 

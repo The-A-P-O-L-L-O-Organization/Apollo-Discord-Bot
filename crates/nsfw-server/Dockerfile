@@ -8,11 +8,11 @@
 # such as Debian bookworm (glibc 2.36) — verified by a failed build.
 FROM ubuntu:noble AS builder
 
-# Install Go 1.27 (for building grpc_health_probe from source with latest stdlib fixes)
+# Install Go 1.27.5 (for building grpc_health_probe from source with latest stdlib fixes)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
-    && curl -fsSL "https://go.dev/dl/go1.27.3.linux-amd64.tar.gz" -o /tmp/go.tar.gz \
+    && curl -fsSL "https://go.dev/dl/go1.27.5.linux-amd64.tar.gz" -o /tmp/go.tar.gz \
     && tar -C /usr/local -xzf /tmp/go.tar.gz \
     && rm /tmp/go.tar.gz \
     && rm -rf /var/lib/apt/lists/*
@@ -23,7 +23,7 @@ ENV PATH="/usr/local/go/bin:${PATH}"
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
-    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.99 \
+    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.1 \
     && rm -rf /var/lib/apt/lists/*
 
 ENV PATH="/root/.cargo/bin:${PATH}"
@@ -39,11 +39,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     g++ \
     && rm -rf /var/lib/apt/lists/*
 
-# Build grpc_health_probe from source with Go 1.27 (includes stdlib security fixes)
+# Build grpc_health_probe from source with Go 1.27.5 (includes stdlib security fixes)
 ARG GRPC_HEALTH_PROBE_VERSION=v0.4.57
 RUN git clone --depth 1 --branch ${GRPC_HEALTH_PROBE_VERSION} https://github.com/grpc-ecosystem/grpc-health-probe.git /tmp/grpc-health-probe \
     && cd /tmp/grpc-health-probe \
-    && go get github.com/go-jose/go-jose/v4@v4.1.6 \
+    && go get github.com/go-jose/go-jose/v4@v4.1.6 golang.org/x/net@v0.64.0 \
     && CGO_ENABLED=0 go build -ldflags="-s -w" -o /bin/grpc_health_probe . \
     && rm -rf /tmp/grpc-health-probe
 
@@ -71,17 +71,15 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     mkdir -p /artifacts && cp /app/target/release/nsfw-server /artifacts/
 
 # ─── Runtime Stage ──────────────────────────────────────────────────────
-# Use Ubuntu noble (24.04) for glibc 2.39 compatibility with builder
-FROM ubuntu:noble AS runtime
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:1fd3cdb8fe2043bea347fdd4be67e8191a5c4004a1325266c61ecf1ca2dc91fa AS runtime
 
-# Install runtime dependencies
-# tonic uses rustls (not OpenSSL) via the "tls" feature, prost handles protobuf natively
-# Only ca-certificates needed for HTTPS/TLS verification
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apk update && apk upgrade \
+    && apk add --no-cache \
     ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+    libstdc++ \
+    libgcc \
+    libssl3
 
-# Use existing ubuntu user (UID 1000)
 WORKDIR /app
 
 # Copy binary from builder artifacts
@@ -91,9 +89,9 @@ COPY --from=builder /artifacts/nsfw-server /usr/local/bin/nsfw-server
 COPY --from=builder /bin/grpc_health_probe /usr/local/bin/grpc_health_probe
 
 # Create models directory
-RUN mkdir -p /models && chown -R ubuntu:ubuntu /models
+RUN mkdir -p /models && chown -R nonroot:nonroot /models
 
-USER ubuntu
+USER nonroot
 
 # Expose gRPC port
 EXPOSE 50051

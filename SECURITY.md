@@ -219,6 +219,7 @@ Operator legal duties live in `legal/TOS.md`, `legal/PRIVACY.md`, and `legal/LEG
 
 - Build production from `Dockerfile.prod` and run compiled `dist/index.js`, not live TypeScript sources.
 - Prefer pinned image digests for production rollouts over floating `latest`.
+- Run the NSFW worker on the digest-pinned Chainguard Wolfi base in `crates/nsfw-server/Dockerfile`; its glibc runtime supports the prebuilt ONNX Runtime dependency. Refresh the pin only after rebuilding, scanning, and validating model startup.
 - Run containers as a non-root user where supported, with read-only filesystems except for explicitly mounted data volumes.
 - Mount only required volumes: SQLite/runtime data and explicitly installed plugins.
 - Publish only required ports: health endpoint internally, integration webhook port where configured, and relay ports where required.

@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
-import { trace, context, propagation } from '@opentelemetry/api'
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { trace, context } from '@opentelemetry/api'
 import { initializeOtel, getTracer, injectTraceContext, extractTraceContext, shutdownOtel } from '../../src/observability/otel.js'
 
 describe('OpenTelemetry tracing', () => {

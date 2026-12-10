@@ -4,7 +4,7 @@ import type { ChatInputCommandInteraction } from 'discord.js';
 import { EmbedBuilder } from 'discord.js';
 import { handleDiscordError, safeReply, safeFollowUp } from '../../../utils/discordErrors.js';
 import { i18n } from '../../../i18n/index.js';
-import { ok, err, tryCatch } from '../../../utils/result.js';
+import { ok, tryCatch } from '../../../utils/result.js';
 import type { Result } from '../../../utils/result.js';
 
 interface PingData {
@@ -20,7 +20,6 @@ async function buildPingData(interaction: ChatInputCommandInteraction): Promise<
         guildLocale: interaction.guildLocale ?? null,
         guildId: interaction.guildId ?? null
     });
-    const t = i18n.getFixedT(resolvedLocale, 'utility');
 
     const timestamp = interaction.createdTimestamp;
     const now = Date.now();

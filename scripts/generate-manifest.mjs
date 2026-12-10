@@ -4,7 +4,6 @@ import { join, relative, sep } from 'node:path';
 
 const PLUGINS_ROOT = join(process.cwd(), 'src', 'plugins');
 const OUTPUT = join(process.cwd(), 'plugin-manifest.json');
-const LOCALES_SEGMENT = '/locales/';
 
 function walk(dir, base, files = []) {
     for (const name of readdirSync(dir)) {

@@ -349,8 +349,6 @@ describe('NSFW Rust Service Integration', () => {
         });
 
         it('should reset via resetCircuitBreaker()', () => {
-            // Manually manipulate circuit breaker state
-            const statusBefore = getCircuitBreakerStatus();
             // We can't easily set failures from outside, but we can verify reset works
             resetCircuitBreaker();
             const statusAfter = getCircuitBreakerStatus();

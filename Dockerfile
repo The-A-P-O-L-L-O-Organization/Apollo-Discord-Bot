@@ -2,11 +2,11 @@
 # Dockerfile for Apollo Discord Bot
 # Optimized for fast builds with BuildKit cache mounts
 
-FROM node:26-alpine
+FROM node:26.15.0-alpine
 
 # Install build dependencies for better-sqlite3 + pnpm in one layer
 RUN apk add --no-cache python3 make g++ sqlite-dev && \
-    npm install -g corepack && corepack enable && corepack prepare pnpm@11 --activate
+    npm install -g corepack && corepack enable && corepack prepare pnpm@12.28.0 --activate
 
 WORKDIR /app
 

@@ -25,8 +25,8 @@ This guide covers every supported way to install and run Apollo: local single-in
 
 ### Required for every install
 
-- Node.js 26 or later (`node --version`)
-- pnpm 11 or later (`pnpm --version`)
+- Node.js 26.15.0 or later (`node --version`)
+- pnpm 12.28.0 or later (`pnpm --version`)
 - Git
 - A Discord application with bot token and client ID
 - OpenSSL or equivalent for secret generation (used for `ENCRYPTION_KEY` and `QUEUE_HMAC_SECRET`)
@@ -35,7 +35,7 @@ Install pnpm through corepack:
 
 ```bash
 corepack enable
-corepack prepare pnpm@latest --activate
+corepack prepare pnpm@12.28.0 --activate
 pnpm --version
 ```
 
@@ -52,7 +52,7 @@ pnpm --version
 
 ### Required for source builds with optional services
 
-- Rust 1.88 toolchain if building NSFW components (`cargo --version`)
+- Rust 1.100.1 toolchain if building NSFW components (`cargo --version`)
 - Go toolchain matching `services/interlink/go.mod` if building the relay
 - `buf` v1.50.0 plus `protoc` and `ts-proto` if regenerating protobuf clients
 

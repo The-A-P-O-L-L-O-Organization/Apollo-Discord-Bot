@@ -55,7 +55,7 @@ describe('Leader election', () => {
     };
 
     const { startHeartbeat, stopHeartbeat } = await import('../../../src/gateway/leader.js');
-    const stop = await startHeartbeat(mockRedis as unknown as LeaderRedis, 'apollo:gateway:leader', 'pod-a', 6000);
+    await startHeartbeat(mockRedis as unknown as LeaderRedis, 'apollo:gateway:leader', 'pod-a', 6000);
 
     vi.advanceTimersByTime(2000);
     expect(mockRedis.set).toHaveBeenCalledWith('apollo:gateway:leader', 'pod-a', 'PX', 6000, 'XX');

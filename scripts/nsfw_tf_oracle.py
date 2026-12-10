@@ -17,10 +17,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import numpy as np
-import tensorflow as tf
-from PIL import Image
-
 from convert_nsfw_direct import rebuild_keras_model
+from PIL import Image
 
 LABELS = ["Drawing", "Hentai", "Neutral", "Porn", "Sexy"]
 SIZE = 224

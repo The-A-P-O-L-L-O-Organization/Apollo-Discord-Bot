@@ -107,9 +107,10 @@ describe('Poll Scheduler Utility', () => {
         });
 
         it('should handle zero votes', () => {
-            const totalVotes = 0;
+            const results: { count: number }[] = [];
+            const totalVotes = results.reduce((sum, r) => sum + r.count, 0);
             const percentage = totalVotes > 0 ? Math.round((5 / totalVotes) * 100) : 0;
-            
+
             expect(percentage).toBe(0);
         });
     });

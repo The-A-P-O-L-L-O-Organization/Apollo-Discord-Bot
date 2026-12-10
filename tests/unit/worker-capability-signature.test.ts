@@ -130,7 +130,7 @@ describe('capabilitySignature', () => {
         });
 
         it('should accept signature with issuedAt close to but within expiry boundary', async () => {
-            const { signCapabilities, verifyCapabilities } = await import('../../src/core/worker/capabilitySignature.js');
+            const { verifyCapabilities } = await import('../../src/core/worker/capabilitySignature.js');
 
             // Create a signed object with issuedAt set to just under 24 hours ago
             // We need to create it manually since signCapabilities uses current time
