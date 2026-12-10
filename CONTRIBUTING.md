@@ -38,11 +38,11 @@ For bugs, include expected versus actual behavior, reproduction commands, releva
 
 ### Prerequisites
 
-- Node.js 26 or later
-- pnpm 11 or later
+- Node.js 26.15.0 or later
+- pnpm 12.28.0 or later
 - Git
 - Docker and Docker Compose for infrastructure-dependent work
-- Optional: Rust 1.88 for NSFW components, Go toolchain for `services/interlink`, `buf` plus `protoc` for protobuf regeneration
+- Optional: Rust 1.100.1 for NSFW components, Go 1.27.5 for `services/interlink`, `buf` plus `protoc` for protobuf regeneration
 - Recommended: VS Code with TypeScript, ESLint, and Vitest extensions
 
 ### Setup

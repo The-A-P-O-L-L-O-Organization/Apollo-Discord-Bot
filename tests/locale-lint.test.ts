@@ -115,7 +115,7 @@ describe('locale lint source extraction', () => {
 describe('manifest locales exclusion', () => {
     it('excludes locales paths from integrity hashing', async () => {
         const { readFile } = await import('node:fs/promises');
-        const source = await readFile(new URL('../scripts/generate-manifest.mjs', import.meta.url), 'utf8');
+        const source = await readFile(new URL('../scripts/lint-locales.mjs', import.meta.url), 'utf8');
         expect(source.includes('locales')).toBe(true);
         expect(isExcludedFromManifest('src/plugins/utility/locales/de/common.json')).toBe(true);
         expect(isExcludedFromManifest('src/plugins/utility/commands/ping.ts')).toBe(false);

@@ -2,13 +2,8 @@
 // Benchmarks Rust gRPC worker latency and throughput
 // Run with: pnpm exec tsx benchmarks/nsfw-benchmark.ts
 
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { analyzeImageGrpc, healthCheckGrpc, isRustWorkerAvailable, resetCircuitBreaker } from '../src/queue/nsfwClient.js';
 import { logger } from '../src/utils/logger.js';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const PROJECT_ROOT = resolve(__dirname, '..');
 
 interface BenchmarkResult {
     name: string;

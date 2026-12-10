@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 
 // Integration test for Redis Cluster/Sentinel failover
 // Requires REDIS_CLUSTER_URLS or REDIS_SENTINEL_URLS environment variables

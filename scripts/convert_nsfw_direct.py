@@ -13,13 +13,10 @@ Process:
 import argparse
 import json
 import os
-import struct
-import sys
-import tempfile
 import shutil
+import sys
 
 import numpy as np
-import tensorflow as tf
 from tensorflow import keras
 
 
@@ -32,7 +29,6 @@ def load_tfjs_weights(weights_manifest, model_dir):
         for weight_info in entry['weights']:
             name = weight_info['name']
             shape = weight_info['shape']
-            dtype = weight_info.get('dtype', 'float32')
             # Note: The extraction script already dequantized uint8 -> float32
             # So the .bin files contain float32 data (4 bytes per element)
             
@@ -124,7 +120,6 @@ def rebuild_keras_model(tfjs_model_dir):
     
     # Now iterate through manifest weights and assign to correct layer
     weight_list = []
-    manifest_idx = 0
     matched = 0
     
     # First, get the manifest weights in order
@@ -328,8 +323,7 @@ def convert_tfjs_to_onnx(tfjs_model_dir, output_path):
     
     # Verify ONNX model
     import onnx
-    import onnxruntime as ort
-    
+
     onnx_model = onnx.load(output_path)
     onnx.checker.check_model(onnx_model)
     

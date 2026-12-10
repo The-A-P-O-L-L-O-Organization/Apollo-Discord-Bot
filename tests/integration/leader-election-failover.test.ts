@@ -1,9 +1,9 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { GenericContainer, Wait } from 'testcontainers';
 import type { StartedTestContainer } from 'testcontainers';
 import Redis from 'ioredis';
 import type { Redis as RedisType } from 'ioredis';
-import { tryAcquireLock, releaseLock, startHeartbeat, stopHeartbeat, createFencingTokenManager, acquireGlobalLockWithFencing } from '../../src/gateway/leader.js';
+import { tryAcquireLock, releaseLock, startHeartbeat, stopHeartbeat, createFencingTokenManager } from '../../src/gateway/leader.js';
 
 const _Redis = Redis as unknown as new (options?: any) => RedisType;
 

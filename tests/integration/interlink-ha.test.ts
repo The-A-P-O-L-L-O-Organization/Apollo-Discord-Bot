@@ -1,10 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { GenericContainer, Wait } from 'testcontainers';
 import type { StartedTestContainer } from 'testcontainers';
 import Redis from 'ioredis';
 import type { Redis as RedisType } from 'ioredis';
-import { InterlinkConnectClient, generateNonce } from '../../src/plugins/interlink/connectClient.js';
-import type { Envelope } from '../../src/generated/interlink/interlink/v1/interlink_pb.js';
 
 const _Redis = Redis as unknown as new (options?: any) => RedisType;
 
@@ -15,9 +13,6 @@ describe('Interlink HA (Redis Failover)', () => {
     let masterPort: number;
     let sentinelHost: string;
     let redis: RedisType | null = null;
-    let interlinkContainer: StartedTestContainer | null = null;
-    let interlinkPort: number;
-    let interlinkUrl: string;
     let authKey: string;
 
     beforeAll(async () => {
@@ -68,10 +63,6 @@ describe('Interlink HA (Redis Failover)', () => {
         if (masterContainer) {
             await masterContainer.stop();
             masterContainer = null;
-        }
-        if (interlinkContainer) {
-            await interlinkContainer.stop();
-            interlinkContainer = null;
         }
     }, 30000);
 

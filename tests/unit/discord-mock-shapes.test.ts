@@ -1,5 +1,5 @@
 // Discord.js v14 mock shapes tests
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { 
     createMockInteraction, 
     createMockGuild, 

@@ -17,9 +17,9 @@ permissions:
   pull-requests: write
 
 env:
-  NODE_VERSION: "26"
-  PNPM_VERSION: "11"
-  RUST_VERSION: "1.88"
+  NODE_VERSION: "26.15.0"
+  PNPM_VERSION: "12.28.0"
+  RUST_VERSION: "1.100.1"
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE26: true
 
 jobs:

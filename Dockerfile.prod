@@ -3,13 +3,13 @@
 # Multi-stage build: compile TS to dist/ in builder, ship dist/ only in runtime.
 
 # Stage 1: Build stage
-FROM node:26-alpine AS builder
+FROM node:26.15.0-alpine AS builder
 
 # Install build dependencies for better-sqlite3 native bindings and pnpm via corepack
 # (corepack cache mount keeps the pnpm download warm across base-image updates)
 RUN --mount=type=cache,target=/root/.cache/node/corepack \
     apk add --no-cache python3 make g++ && \
-    npm install -g corepack && corepack enable && corepack prepare pnpm@11 --activate
+    npm install -g corepack && corepack enable && corepack prepare pnpm@12.28.0 --activate
 
 WORKDIR /app
 
@@ -47,7 +47,7 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
 RUN pnpm prune --prod
 
 # Stage 2: Production stage (minimal)
-FROM node:26-alpine
+FROM node:26.15.0-alpine
 
 # Install runtime dependencies only
 RUN apk add --no-cache libstdc++

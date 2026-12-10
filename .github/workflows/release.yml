@@ -26,8 +26,8 @@ permissions:
   attestations: write
 
 env:
-  NODE_VERSION: "26"
-  PNPM_VERSION: "11"
+  NODE_VERSION: "26.15.0"
+  PNPM_VERSION: "12.28.0"
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE26: true

@@ -44,7 +44,7 @@ describe('accessControl', () => {
 
         it('caches result', () => {
             process.env['OWNER_IDS'] = '123456789';
-            const first = accessControl.getOwnerIds();
+            accessControl.getOwnerIds();
             process.env['OWNER_IDS'] = '999999999';
             const second = accessControl.getOwnerIds();
             expect(second).toEqual(['123456789']);

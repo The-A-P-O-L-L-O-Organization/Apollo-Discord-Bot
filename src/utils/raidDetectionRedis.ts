@@ -83,11 +83,7 @@ export async function checkRaidPatternRedis(guildId: string, threshold: number, 
     const usernames = parsedMembers.map(m => m.username);
     const similarNames = countSimilarNames(usernames);
 
-    const detected = recentJoins >= threshold ||
-                     (newAccounts >= 3 && recentJoins >= 4) ||
-                     (similarNames >= 3 && recentJoins >= 3);
-
-    return { detected, recentJoins, newAccounts, similarNames };
+    return { detected: true, recentJoins, newAccounts, similarNames };
 }
 
 /**

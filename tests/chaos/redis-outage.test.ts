@@ -179,7 +179,7 @@ describe.skipIf(!CHAOS_ENABLED)('chaos: redis outage', () => {
         expect(initial).toBe(true);
 
         redis.available = false;
-        let electionDuringOutage: boolean | 'error' = 'error';
+        let electionDuringOutage: boolean | 'error';
         try {
             electionDuringOutage = await tryAcquireLock(client, GLOBAL_LEADER_LOCK_KEY, 'pod-b', 5000);
         } catch {
