@@ -234,6 +234,7 @@ Operator legal duties live in `legal/TOS.md`, `legal/PRIVACY.md`, and `legal/LEG
 | Workflow | Security enforcement |
 |----------|----------------------|
 | `ci.yml` | ESLint, Vitest, coverage, Rust build/test, Go build/test, buf lint, `pnpm audit`, manifest drift |
+| `proto-contract.yml` | Cross-runtime protobuf generation, compile checks, and breaking-change detection |
 | `security.yml` | CodeQL, dependency review, SAST |
 | `semgrep.yml` | Static-analysis rules for risky patterns |
 | `integration-tests.yml` | Redis-backed integration tests with testcontainers |
