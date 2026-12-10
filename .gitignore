@@ -35,6 +35,8 @@ build/
 # Testing
 coverage/
 .nyc_output/
+.vitest/
+coverage.out
 
 # Bot Data (user data, transcripts, etc.)
 data/
