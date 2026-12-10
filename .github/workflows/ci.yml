@@ -236,7 +236,7 @@ jobs:
           key: ${{ needs.setup.outputs.cache-key }}
 
       - name: Download coverage blob artifacts
-        uses: actions/download-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           pattern: coverage-blob-shard-*
           path: .vitest/blob
@@ -262,11 +262,11 @@ jobs:
       code-quality: write
     steps:
       - name: Download coverage artifact
-        uses: actions/download-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: coverage-report-typescript
 
-      - uses: actions/upload-code-coverage@v1
+      - uses: actions/upload-code-coverage@2b21a77928be8d5168c2b9581a67f2adbebacc52  # v1.4.4
         with:
           file: cobertura-coverage.xml
           language: TypeScript
@@ -340,7 +340,9 @@ jobs:
           TEST_MODEL_PATH: ./models/nsfw_model.onnx
 
       - name: Generate Rust coverage report
-        run: cargo llvm-cov report --cobertura --output-path coverage/rust-cobertura.xml
+        run: |
+          mkdir -p coverage
+          cargo llvm-cov report --cobertura --output-path coverage/rust-cobertura.xml
         working-directory: .
 
       - name: Upload coverage artifact
@@ -361,11 +363,11 @@ jobs:
       code-quality: write
     steps:
       - name: Download coverage artifact
-        uses: actions/download-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: coverage-report-rust
 
-      - uses: actions/upload-code-coverage@v1
+      - uses: actions/upload-code-coverage@2b21a77928be8d5168c2b9581a67f2adbebacc52  # v1.4.4
         with:
           file: rust-cobertura.xml
           language: Rust
@@ -593,11 +595,11 @@ jobs:
       code-quality: write
     steps:
       - name: Download coverage artifact
-        uses: actions/download-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: coverage-report-go
 
-      - uses: actions/upload-code-coverage@v1
+      - uses: actions/upload-code-coverage@2b21a77928be8d5168c2b9581a67f2adbebacc52  # v1.4.4
         with:
           file: go-cobertura.xml
           language: Go
