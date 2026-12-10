@@ -17,6 +17,7 @@ overrides:
   cross-spawn: 7.0.5
   tar: ^7.5.11
   vite: ^8.2.4
+  ws: 8.23.1
   adm-zip: ^0.6.1
   qs: ^6.16.0
   source-map-js: 1.2.2
@@ -30,19 +31,19 @@ catalog:
   # TypeScript & tooling
   typescript: 7.0.2
   tsx: 4.23.15
-  oxlint: 1.95.0
-  oxlint-tsgolint: 7.0.2008
+  oxlint: 1.96.0
+  oxlint-tsgolint: 7.0.2009
   esbuild: 0.28.2
   # Testing
-  vitest: 5.1.1
-  '@vitest/coverage-v8': 5.1.1
-  '@vitest/ui': 5.1.1
+  vitest: 5.1.2
+  '@vitest/coverage-v8': 5.1.2
+  '@vitest/ui': 5.1.2
   supertest: 7.3.2
   '@types/supertest': 7.2.1
-  testcontainers: 12.2.0
+  testcontainers: 12.2.2
   '@testcontainers/redis': 12.2.2
   # Protobuf
-  '@bufbuild/buf': 1.73.0
+  '@bufbuild/buf': 1.76.0
   '@bufbuild/protoc-gen-es': 2.17.0
   '@bufbuild/protobuf': 2.16.0
   # Discord.js
@@ -67,8 +68,8 @@ catalog:
   '@opentelemetry/exporter-trace-otlp-http': 0.300.0
   '@opentelemetry/instrumentation': 0.300.0
   '@opentelemetry/instrumentation-http': 0.300.0
-  '@opentelemetry/instrumentation-ioredis': 0.73.0
-  '@opentelemetry/instrumentation-pg': 0.78.0
+  '@opentelemetry/instrumentation-ioredis': 0.74.1
+  '@opentelemetry/instrumentation-pg': 0.79.1
   '@opentelemetry/resources': 3.0.0
   '@opentelemetry/sdk-node': 0.300.0
   '@opentelemetry/sdk-trace': 3.0.0
@@ -80,7 +81,7 @@ catalog:
   # i18n
   i18next: 26.4.2
   i18next-fs-backend: 2.6.8
-  i18next-cli: 1.94.2
+  i18next-cli: 1.96.1
   # Utilities
   p-limit: 7.3.3
   bottleneck: 2.19.5
