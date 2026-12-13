@@ -371,6 +371,11 @@ export default class PluginManager {
 
     async loadInstalledPlugin(pluginId: string, dir: string, manifest?: ParsedPluginManifest): Promise<WorkerInfo> {
         this.assertThirdPartyPluginsAllowed(`load:${pluginId}`);
+        const { verifyInstalledPlugin } = await import('./pluginInstallRecord.js');
+        const verification = verifyInstalledPlugin(dir, path.dirname(dir), pluginId);
+        if (!verification.ok) {
+            throw new Error(`Installed plugin integrity verification failed for ${pluginId}: ${verification.errors.join('; ')}`);
+        }
         manifest ??= await parsePluginManifest({ dir });
         const worker = await this.workerHost.startPlugin({
             pluginId,

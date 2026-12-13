@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, mkdtempSync, cpSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { lookup as dnsLookup } from 'node:dns';
@@ -12,6 +12,8 @@ import { validatePluginEntry } from './pluginValidator.js';
 import { logger } from '../utils/logger.js';
 import type { PluginManifest } from './pluginValidator.js';
 import { isPluginVerificationBypassAllowed } from '../utils/startupChecks.js';
+import { assertValidPluginId, assertContainedPath, resolveContainedPath } from './pluginIdentity.js';
+import { writeInstallRecord, hashObjectSha256, type PluginInstallRecord } from './pluginInstallRecord.js';
 
 export interface RegistryEntry {
     id: string;
@@ -39,30 +41,51 @@ export interface InstallResult {
 export async function installPlugin(entry: RegistryEntry, options: InstallPluginOptions = {}): Promise<InstallResult> {
     const verifySignature = options.verifySignature ?? true;
     const allowUnverified = process.env['ALLOW_UNVERIFIED_PLUGINS'] === '1';
+    const safeRegistryId = assertValidPluginId(entry.id, 'registry plugin id');
     const destDir = options.destDir ?? mkdtempSync(join(tmpdir(), 'apollo-plugin-install-'));
-    mkdirSync(destDir, { recursive: true });
+    const resolvedDestDir = resolve(destDir);
+    const allowedRoots = [resolve(process.cwd(), 'data', 'plugins'), resolve(tmpdir())];
+    const contained = allowedRoots.some((root) => {
+        try {
+            assertContainedPath(root, resolvedDestDir);
+            return true;
+        } catch {
+            return false;
+        }
+    });
+    if (!contained) {
+        throw new Error(`Plugin install destination escapes allowed roots: ${resolvedDestDir}`);
+    }
+    mkdirSync(resolvedDestDir, { recursive: true });
+    let archiveSha256: string | null = null;
     try {
         if (entry.downloadUrl.startsWith('file://')) {
-            cpSync(fileURLToPath(entry.downloadUrl), destDir, { recursive: true });
+            cpSync(fileURLToPath(entry.downloadUrl), resolvedDestDir, { recursive: true });
         } else {
-            await downloadAndExtractPlugin(entry.downloadUrl, destDir);
+            const downloaded = await downloadAndExtractPlugin(entry.downloadUrl, resolvedDestDir);
+            archiveSha256 = downloaded.archiveSha256;
         }
-        const manifestPath = join(destDir, 'plugin.json');
+        const manifestPath = join(resolvedDestDir, 'plugin.json');
         if (!existsSync(manifestPath)) {
             throw new Error('Plugin manifest not found');
         }
         const raw = JSON.parse(readFileSync(manifestPath, 'utf-8')) as Record<string, unknown>;
-        if (typeof raw['id'] !== 'string' || raw['id'].length === 0) {
-            throw new Error('Plugin manifest (plugin.json) is missing "id"');
+        const manifestId = assertValidPluginId(raw['id'], 'manifest plugin id');
+        if (manifestId !== safeRegistryId) {
+            throw new Error(`Plugin manifest id mismatch: ${manifestId} !== ${safeRegistryId}`);
+        }
+        const manifestEntry = typeof raw['entry'] === 'string' && raw['entry'].length > 0 ? raw['entry'] : 'plugin.js';
+        if (manifestEntry !== 'plugin.js') {
+            throw new Error(`Plugin manifest entry must be plugin.js: ${manifestEntry}`);
         }
         const manifest: PluginManifest = {
             capabilities: Array.isArray(raw['capabilities'])
                 ? (raw['capabilities'] as unknown[]).filter((cap): cap is string => typeof cap === 'string')
                 : [],
-            entry: typeof raw['entry'] === 'string' && raw['entry'].length > 0 ? raw['entry'] : 'plugin.js',
-            id: raw['id']
+            entry: 'plugin.js',
+            id: manifestId
         };
-        const entryPath = join(destDir, manifest.entry);
+        const entryPath = resolveContainedPath(resolvedDestDir, manifest.entry);
         const validation = await validatePluginEntry(entryPath, manifest);
         if (!validation.valid) {
             throw new Error(`Plugin validation failed: ${validation.errors.join('; ')}`);
@@ -87,7 +110,7 @@ export async function installPlugin(entry: RegistryEntry, options: InstallPlugin
         } else {
             const bundle = options.sigstoreBundle ?? entry.sigstoreBundle;
             const publicKey = options.sigstorePublicKey ?? entry.sigstorePublicKey;
-            const sigResult = verifySigstore(destDir, bundle, publicKey);
+            const sigResult = verifySigstore(resolvedDestDir, bundle, publicKey);
             if (!sigResult.verified) {
                 throw new Error(`Sigstore verification failed: ${sigResult.error ?? 'unknown error'}`);
             }
@@ -99,11 +122,57 @@ export async function installPlugin(entry: RegistryEntry, options: InstallPlugin
                 }
             }
         }
-        const dirCheck = await validatePluginDirectory(destDir);
+        const dirCheck = await validatePluginDirectory(resolvedDestDir);
         if (!dirCheck.valid) {
             throw new Error(dirCheck.error ?? 'Plugin directory validation failed');
         }
-        const result: InstallResult = { pluginDir: destDir, pluginId: manifest.id, success: true };
+
+        const recordBaseDir = dirname(resolvedDestDir);
+        const files: Record<string, string> = {};
+        const stack: string[] = [resolvedDestDir];
+        while (stack.length > 0) {
+            const current = stack.pop();
+            if (current === undefined) {
+                break;
+            }
+            for (const name of (await import('node:fs')).readdirSync(current)) {
+                const full = join(current, name);
+                const st = (await import('node:fs')).lstatSync(full);
+                const rel = relative(resolvedDestDir, full).split(sep).join('/');
+                if (st.isDirectory()) {
+                    stack.push(full);
+                } else if (st.isFile()) {
+                    files[rel] = createHash('sha256').update(readFileSync(full)).digest('hex');
+                }
+            }
+        }
+        const installRecord: PluginInstallRecord = {
+            pluginId: manifest.id,
+            version: entry.version,
+            sourceUrl: entry.downloadUrl,
+            installedAt: new Date().toISOString(),
+            archiveSha256,
+            manifestSha256: hashObjectSha256(files),
+            signer: signer ?? null,
+            keyId: null,
+            files,
+            entry: manifest.entry,
+            capabilities: manifest.capabilities
+        };
+        const installedPluginsRoot = resolve(process.cwd(), 'data', 'plugins');
+        const isManagedInstall = (() => {
+            try {
+                assertContainedPath(installedPluginsRoot, resolvedDestDir);
+                return true;
+            } catch {
+                return false;
+            }
+        })();
+        if (isManagedInstall) {
+            writeInstallRecord(recordBaseDir, installRecord);
+        }
+
+        const result: InstallResult = { pluginDir: resolvedDestDir, pluginId: manifest.id, success: true };
         if (signer !== undefined) {
             result.signer = signer;
         }
@@ -113,7 +182,7 @@ export async function installPlugin(entry: RegistryEntry, options: InstallPlugin
         return result;
     } catch (err) {
         if (options.destDir === undefined) {
-            rmSync(destDir, { recursive: true, force: true });
+            rmSync(resolvedDestDir, { recursive: true, force: true });
         }
         throw err;
     }
@@ -168,13 +237,19 @@ export interface PluginValidationResult {
 }
 
 const PRIVATE_IPV4_RANGES: IpRange[] = [
+    { start: '0.0.0.0', end: '0.255.255.255' },
     { start: '10.0.0.0', end: '10.255.255.255' },
     { start: '100.64.0.0', end: '100.127.255.255' },
     { start: '127.0.0.0', end: '127.255.255.255' },
     { start: '169.254.0.0', end: '169.254.255.255' },
     { start: '172.16.0.0', end: '172.31.255.255' },
+    { start: '192.0.2.0', end: '192.0.2.255' },
     { start: '192.168.0.0', end: '192.168.255.255' },
-    { start: '0.0.0.0', end: '0.255.255.255' }
+    { start: '198.18.0.0', end: '198.19.255.255' },
+    { start: '198.51.100.0', end: '198.51.100.255' },
+    { start: '203.0.113.0', end: '203.0.113.255' },
+    { start: '224.0.0.0', end: '239.255.255.255' },
+    { start: '240.0.0.0', end: '255.255.255.255' }
 ];
 
 function ipv4ToInt(ip: string): number {
@@ -190,11 +265,15 @@ export function isPrivateIp(ip: string): boolean {
             if (typeof inner === 'string') { return isPrivateIp(inner); }
         }
         return lower === '::1'
+            || lower === '::'
             || lower.startsWith('fc')
             || lower.startsWith('fd')
-            || lower.startsWith('fe80::')
-            || lower === '::'
-            || lower.startsWith('fec0::');
+            || lower.startsWith('fe80')
+            || lower.startsWith('ff')
+            || lower.startsWith('fec0::')
+            || lower.startsWith('2001:db8')
+            || lower.startsWith('64:ff9b:')
+            || lower.startsWith('100::');
     }
     const int = ipv4ToInt(ip);
     if (!Number.isFinite(int)) { return true; }
@@ -319,12 +398,13 @@ export async function downloadPluginArchive(url: string, {
     }
 }
 
-export async function downloadAndExtractPlugin(url: string, destDir: string, options: DownloadPluginOptions & ExtractZipOptions = {}): Promise<void> {
+export async function downloadAndExtractPlugin(url: string, destDir: string, options: DownloadPluginOptions & ExtractZipOptions = {}): Promise<{ archiveSha256: string }> {
     if (!url) {
         throw new Error('Plugin download URL is required.');
     }
 
     const { buffer, contentType } = await downloadPluginArchive(url, options);
+    const archiveSha256 = createHash('sha256').update(buffer).digest('hex');
 
     const isZip = buffer.length >= 4 && hasZipMagic(buffer)
         || url.endsWith('.zip')
@@ -359,7 +439,7 @@ export async function downloadAndExtractPlugin(url: string, destDir: string, opt
             }
         }
 
-        return;
+        return { archiveSha256 };
     }
 
     if (url.endsWith('.tar.gz') || url.endsWith('.tgz')) {

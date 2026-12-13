@@ -21,7 +21,8 @@ describe('Plugin sandbox fitness functions', () => {
         vi.stubEnv('ALLOW_UNVERIFIED_PLUGINS', '0');
         const result = await verifyPluginManifest({ pluginsRoot: MISSING_DIR, manifestData: {} });
         expect(result.skipped).not.toBe(true);
-        expect(result.ok).toBe(true);
+        expect(result.ok).toBe(false);
+        expect(result.errors?.some((e) => e.includes('No plugin manifest entries were verified') || e.includes('Manifest has no src/plugins entries'))).toBe(true);
     });
 
     it('ALLOW_UNVERIFIED_PLUGINS=1 bypass is never active in production', async () => {

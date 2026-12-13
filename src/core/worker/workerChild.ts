@@ -3,6 +3,8 @@ import { pathToFileURL } from 'node:url';
 import { createRequest, createResponse, isRequest, isResponse, isOversize, type RPCMessage } from './rpc.js';
 import { logger } from '../../utils/logger.js';
 import { verifyCapabilities, type SignedCapabilities } from './capabilitySignature.js';
+import { assertValidPluginId, assertContainedPath } from '../pluginIdentity.js';
+import path from 'node:path';
 
 export interface ChildHost {
     allowedCapabilities: Set<string>;
@@ -60,7 +62,20 @@ export async function runChild({ pluginDir, env, processLike = process as unknow
     processLike?: ProcessLike;
     loader?: () => Promise<{ default: PluginInstance }>;
 }): Promise<WorkerChild> {
-    const pluginId = env['PLUGIN_ID'] ?? '';
+    const pluginId = assertValidPluginId(env['PLUGIN_ID'] ?? '', 'worker plugin id');
+    const resolvedPluginDir = path.resolve(pluginDir);
+    const allowedRoots = [path.resolve(process.cwd(), 'src', 'plugins'), path.resolve(process.cwd(), 'data', 'plugins')];
+    const contained = allowedRoots.some((root) => {
+        try {
+            assertContainedPath(root, resolvedPluginDir);
+            return true;
+        } catch {
+            return false;
+        }
+    });
+    if (!contained) {
+        throw new Error(`Plugin directory escapes allowed roots: ${resolvedPluginDir}`);
+    }
     const capabilitySecret = env['PLUGIN_CAPABILITY_SECRET'] ?? env['QUEUE_HMAC_SECRET'] ?? '';
     if (!capabilitySecret) {
         logger.error({ pluginId }, 'PLUGIN_CAPABILITY_SECRET not provided; refusing to start');
@@ -83,12 +98,18 @@ export async function runChild({ pluginDir, env, processLike = process as unknow
         throw new Error(`Invalid capability signature: ${err instanceof Error ? err.message : String(err)}`);
     }
 
-    const loadPlugin = loader ?? (async () => import(pathToFileURL(join(pluginDir, 'plugin.js')).href + '?t=' + Date.now()));
+    const entryPath = join(resolvedPluginDir, 'plugin.js');
+    assertContainedPath(resolvedPluginDir, entryPath);
+    const loadPlugin = loader ?? (async () => import(pathToFileURL(entryPath).href + '?t=' + Date.now()));
 
     const mod = await loadPlugin();
     const PluginClass = mod.default as unknown as { id?: unknown; new (host: ChildHost): PluginInstance };
     if (!PluginClass || typeof PluginClass.id !== 'string' || PluginClass.id.length === 0) {
         throw new Error('plugin.js must export a class with static id');
+    }
+    const runtimeId = assertValidPluginId(PluginClass.id, 'runtime plugin id');
+    if (runtimeId !== pluginId) {
+        throw new Error(`Plugin runtime id mismatch: ${runtimeId} !== ${pluginId}`);
     }
 
     const pending = new Map<string, (result: { ok: boolean; error?: string; [key: string]: unknown }) => void>();
@@ -99,7 +120,7 @@ export async function runChild({ pluginDir, env, processLike = process as unknow
             if (!this.allowedCapabilities.has(capability)) {
                 return { ok: false, error: `Capability '${capability}' is not granted.` };
             }
-            const request = createRequest(env['PLUGIN_ID'] ?? '', capability, payload);
+            const request = createRequest(pluginId, capability, payload);
             if (isOversize(request)) {
                 return { ok: false, error: 'Payload exceeds RPC size limit.' };
             }
@@ -112,7 +133,7 @@ export async function runChild({ pluginDir, env, processLike = process as unknow
 
     const plugin = new PluginClass(host);
 
-    processLike.send({ type: 'lifecycle:ready', pluginId: env['PLUGIN_ID'] ?? '' });
+    processLike.send({ type: 'lifecycle:ready', pluginId });
 
     const child: WorkerChild = {
         async handleMessage(msg: RPCMessage) {

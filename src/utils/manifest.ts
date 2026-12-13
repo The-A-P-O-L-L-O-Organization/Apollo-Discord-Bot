@@ -9,18 +9,11 @@ function hashFile(filePath: string): string {
     return createHash('sha256').update(readFileSync(filePath)).digest('hex');
 }
 
-function isCompiledOutput(name: string): boolean {
-    return name.endsWith('.js') || name.endsWith('.js.map') || name.endsWith('.d.ts') || name.endsWith('.d.ts.map');
-}
-
 function walk(dir: string, base: string, files: { rel: string; full: string }[] = []): { rel: string; full: string }[] {
     if (!existsSync(dir)) {
         return files;
     }
     for (const name of readdirSync(dir)) {
-        if (isCompiledOutput(name)) {
-            continue;
-        }
         const full = join(dir, name);
         if (statSync(full).isDirectory()) {
             walk(full, base, files);
@@ -60,29 +53,54 @@ export async function verifyPluginManifest({
     }
 
     if (!manifestData && !existsSync(manifestPath)) {
-        return Promise.resolve({ ok: false, errors: [`Manifest file not found: ${manifestPath}`] });
+        return { ok: false, errors: [`Manifest file not found: ${manifestPath}`] };
     }
 
     const expected: Record<string, string> = manifestData ?? JSON.parse(readFileSync(manifestPath, 'utf8'));
-    const actualFiles = walk(join(pluginsRoot, 'plugins'), dirname(pluginsRoot));
-    const actual: Record<string, string> = {};
-    for (const { rel, full } of actualFiles) {
-        actual[rel] = hashFile(full);
-    }
-
     const errors: string[] = [];
+    let checked = 0;
+    const isProduction = process.env['NODE_ENV'] === 'production';
 
-    for (const [rel, hash] of Object.entries(expected)) {
-        if (!actual[rel]) {
-            errors.push(`Manifest entry ${rel} no longer exists (missing on disk).`);
-        } else if (actual[rel] !== hash) {
-            errors.push(`Hash mismatch for ${rel}.`);
+    const srcEntries = Object.entries(expected).filter(([rel]) => rel.startsWith('src/plugins/'));
+    const distEntries = Object.entries(expected).filter(([rel]) => rel.startsWith('dist/plugins/'));
+
+    const verifyScope = (scopeRoot: string, scopeBase: string, entries: [string, string][]): void => {
+        const actualFiles = walk(scopeRoot, scopeBase);
+        const actual: Record<string, string> = {};
+        for (const { rel, full } of actualFiles) {
+            actual[rel] = hashFile(full);
         }
-    }
+        for (const [rel, hash] of entries) {
+            if (!actual[rel]) {
+                errors.push(`Manifest entry ${rel} no longer exists (missing on disk).`);
+            } else if (actual[rel] !== hash) {
+                errors.push(`Hash mismatch for ${rel}.`);
+            } else {
+                checked += 1;
+            }
+        }
+        for (const rel of Object.keys(actual)) {
+            if (!(rel in expected)) {
+                errors.push(`File ${rel} is not in the manifest (no longer exists).`);
+            }
+        }
+    };
 
-    for (const rel of Object.keys(actual)) {
-        if (!expected[rel]) {
-            errors.push(`File ${rel} is not in the manifest (no longer exists).`);
+    if (isProduction) {
+        if (distEntries.length === 0 && srcEntries.length === 0) {
+            errors.push('Manifest has no plugin entries for production runtime.');
+        }
+        if (distEntries.length > 0) {
+            verifyScope(join(process.cwd(), 'dist', 'plugins'), process.cwd(), distEntries);
+        }
+        if (srcEntries.length > 0) {
+            verifyScope(join(process.cwd(), 'src', 'plugins'), process.cwd(), srcEntries);
+        }
+    } else {
+        if (srcEntries.length === 0) {
+            errors.push(`Manifest has no src/plugins entries for ${process.env['NODE_ENV'] ?? 'unknown'} runtime.`);
+        } else {
+            verifyScope(join(pluginsRoot, 'plugins'), dirname(pluginsRoot), srcEntries);
         }
     }
 
@@ -91,10 +109,14 @@ export async function verifyPluginManifest({
         for (const err of errors) {
             logger.error('  - ' + err);
         }
-        return Promise.resolve({ ok: false, errors });
+        return { ok: false, errors };
     }
 
-    return Promise.resolve({ ok: true, checked: Object.keys(expected).length });
+    if (checked === 0) {
+        return { ok: false, errors: ['No plugin manifest entries were verified.'] };
+    }
+
+    return { ok: true, checked };
 }
 
 export function verifyPluginFile(pluginPath: string, expectedHash: string): boolean {

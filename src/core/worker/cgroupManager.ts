@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { logger } from '../../utils/logger.js';
+import { assertValidPluginId, resolveContainedPath } from '../pluginIdentity.js';
 
 export const CGROUP_ROOT = '/sys/fs/cgroup/apollo/workers';
 
@@ -18,7 +19,8 @@ export async function setupCgroup(pluginId: string, limits: ResourceLimits): Pro
         logger.warn('Parent cgroup /sys/fs/cgroup/apollo/workers not found. Create it with delegation for resource limits.');
         return null;
     }
-    const cgroupPath = join(CGROUP_ROOT, pluginId);
+    const safePluginId = assertValidPluginId(pluginId, 'cgroup plugin id');
+    const cgroupPath = resolveContainedPath(CGROUP_ROOT, safePluginId);
     try {
         mkdirSync(cgroupPath, { recursive: true });
         if (limits.memoryMB !== undefined) {

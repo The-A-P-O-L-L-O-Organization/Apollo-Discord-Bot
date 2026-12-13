@@ -1,4 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import type { PluginInstance } from '../../../src/core/worker/workerChild.js';
 import type { RPCMessage } from '../../../src/core/worker/rpc.js';
 import { runChild } from '../../../src/core/worker/workerChild.js';
@@ -35,13 +37,18 @@ describe('workerChild', () => {
     let pluginDir: string;
 
     beforeEach(() => {
-        pluginDir = '/tmp/fake-plugin';
+        pluginDir = join(process.cwd(), 'data', 'plugins', 'fake');
+        mkdirSync(pluginDir, { recursive: true });
         processLike = {
             env: signedEnv('fake'),
             send: vi.fn(),
             on: vi.fn(),
             exit: vi.fn()
         };
+    });
+
+    afterEach(() => {
+        rmSync(pluginDir, { recursive: true, force: true });
     });
 
     it('should wire plugin onLoad and respond to command requests', async() => {
@@ -76,7 +83,7 @@ describe('workerChild', () => {
             processLike: processLike as unknown as RunChildOptions['processLike'],
             loader: (async () => ({
                 default: class BadPlugin {
-                    static get id() { return 'bad'; }
+                    static get id() { return 'fake'; }
                     async onCommand() { throw new Error('boom'); }
                 }
             })) as unknown as () => Promise<{ default: PluginInstance }>
@@ -101,7 +108,7 @@ describe('workerChild', () => {
             processLike: processLike as unknown as RunChildOptions['processLike'],
             loader: (async () => ({
                 default: class LoadPlugin {
-                    static get id() { return 'load'; }
+                    static get id() { return 'fake'; }
                     async onLoad() { loaded = true; }
                 }
             })) as unknown as () => Promise<{ default: PluginInstance }>

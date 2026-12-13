@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
-const PLUGINS_ROOT = join(process.cwd(), 'src', 'plugins');
-const OUTPUT = join(process.cwd(), 'plugin-manifest.json');
+const ROOT = process.cwd();
+const OUTPUT = join(ROOT, 'plugin-manifest.json');
 
 function walk(dir, base, files = []) {
+    if (!existsSync(dir)) {
+        return files;
+    }
     for (const name of readdirSync(dir)) {
         const full = join(dir, name);
         if (statSync(full).isDirectory()) {
@@ -18,9 +21,13 @@ function walk(dir, base, files = []) {
     return files;
 }
 
-const files = walk(PLUGINS_ROOT, process.cwd());
 const manifest = {};
-for (const { rel, full } of files) {
+
+for (const { rel, full } of walk(join(ROOT, 'src', 'plugins'), ROOT)) {
+    manifest[rel] = createHash('sha256').update(readFileSync(full)).digest('hex');
+}
+
+for (const { rel, full } of walk(join(ROOT, 'dist', 'plugins'), ROOT)) {
     manifest[rel] = createHash('sha256').update(readFileSync(full)).digest('hex');
 }
 

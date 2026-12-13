@@ -7,6 +7,8 @@ import { DEFAULT_LOCALE, isSupported } from '../../i18n/supportedLocales.js';
 import { isOversize } from './rpc.js';
 import type { RPCMessage } from './rpc.js';
 import { signCapabilities } from './capabilitySignature.js';
+import { assertValidPluginId, assertContainedPath } from '../pluginIdentity.js';
+import path from 'node:path';
 
 const MAX_CRASHES = 5;
 const HEALTHY_WINDOW_MS = 10 * 60 * 1000;
@@ -235,12 +237,47 @@ export class WorkerHost extends EventEmitter {
         capabilities: string[];
         manifest: WorkerManifest;
     }): Promise<WorkerInfo> {
+        const safePluginId = assertValidPluginId(pluginId, 'worker plugin id');
+        const resolvedDir = path.resolve(dir);
+        const allowedRoots = [
+            path.resolve(process.cwd(), 'src', 'plugins'),
+            path.resolve(process.cwd(), 'data', 'plugins')
+        ];
+        const contained = allowedRoots.some((root) => {
+            try {
+                assertContainedPath(root, resolvedDir);
+                return true;
+            } catch {
+                return false;
+            }
+        });
+        if (!contained) {
+            throw new Error(`Plugin directory escapes allowed roots: ${resolvedDir}`);
+        }
+        const installedRoot = path.resolve(process.cwd(), 'data', 'plugins');
+        let isInstalledPlugin = false;
+        try {
+            assertContainedPath(installedRoot, resolvedDir);
+            isInstalledPlugin = true;
+        } catch {
+            isInstalledPlugin = false;
+        }
+        if (isInstalledPlugin) {
+            const { verifyInstalledPlugin } = await import('../pluginInstallRecord.js');
+            const verification = verifyInstalledPlugin(resolvedDir, installedRoot, safePluginId);
+            if (!verification.ok) {
+                throw new Error(`Installed plugin integrity verification failed for ${safePluginId}: ${verification.errors.join('; ')}`);
+            }
+        }
         // Check circuit breaker before spawning
-        if (this.isCircuitOpen(pluginId)) {
-            this._log?.(`[WORKER] ${pluginId} spawn rejected: circuit is open`);
-            throw new Error(`Circuit breaker open for ${pluginId}`);
+        if (this.isCircuitOpen(safePluginId)) {
+            this._log?.(`[WORKER] ${safePluginId} spawn rejected: circuit is open`);
+            throw new Error(`Circuit breaker open for ${safePluginId}`);
         }
 
+                if (manifest.id !== safePluginId) {
+            throw new Error(`Plugin manifest id mismatch: ${manifest.id} !== ${safePluginId}`);
+        }
         const granted = this.getGrantedCapabilities(manifest, capabilities);
         const childEntry = new URL('./workerChild.js', import.meta.url).pathname;
 
@@ -266,11 +303,11 @@ export class WorkerHost extends EventEmitter {
         if (!capabilitySecret) {
             this._log?.('[WORKER] WARNING: PLUGIN_CAPABILITY_SECRET or QUEUE_HMAC_SECRET not set; capability signatures will not be verified');
         }
-        const signedCapabilities = signCapabilities(pluginId, granted, capabilitySecret);
+        const signedCapabilities = signCapabilities(safePluginId, granted, capabilitySecret);
 
         const env: Record<string, string> = {
-            PLUGIN_ID: pluginId,
-            PLUGIN_DIR: dir,
+            PLUGIN_ID: safePluginId,
+            PLUGIN_DIR: resolvedDir,
             PLUGIN_CAPABILITIES: JSON.stringify(signedCapabilities),
             PLUGIN_CAPABILITY_SECRET: process.env['PLUGIN_CAPABILITY_SECRET'] ?? '',
             QUEUE_HMAC_SECRET: process.env['QUEUE_HMAC_SECRET'] ?? '',
@@ -290,16 +327,16 @@ export class WorkerHost extends EventEmitter {
             }
         }
 
-        child.on('exit', (code, signal) => this.recordCrash(pluginId, code, signal));
-        child.on('error', (err) => this.handleWorkerError(pluginId, err));
-        child.on('message', (msg: unknown) => this.handleChildMessage(pluginId, msg));
+        child.on('exit', (code, signal) => this.recordCrash(safePluginId, code, signal));
+        child.on('error', (err) => this.handleWorkerError(safePluginId, err));
+        child.on('message', (msg: unknown) => this.handleChildMessage(safePluginId, msg));
 
         const workerInfo: WorkerInfo = { child, granted, manifest, cgroupPath };
-        this._workers.set(pluginId, workerInfo);
+        this._workers.set(safePluginId, workerInfo);
         const heapLabel = heapLimitMb !== undefined ? `heap: ${heapLimitMb}MB` : 'heap: default';
         const cgroupLabel = cgroupPath !== null ? `, cgroup: ${cgroupPath}` : '';
-        this._log?.(`[WORKER] Spawned worker for ${pluginId} (${heapLabel}${cgroupLabel})`);
-        logSecurityEvent({ event: 'plugin.started', pluginId, grantedCapabilities: granted });
+        this._log?.(`[WORKER] Spawned worker for ${safePluginId} (${heapLabel}${cgroupLabel})`);
+        logSecurityEvent({ event: 'plugin.started', pluginId: safePluginId, grantedCapabilities: granted });
         return workerInfo;
     }
 
