@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { lookup as dnsLookup } from 'node:dns';
 import { createHash } from 'node:crypto';
+import https from 'node:https';
 import AdmZip from 'adm-zip';
 import { verifySigstoreSignature, SigstoreVerificationError } from './pluginSigstore.js';
 import { verifySigstore } from './pluginSigstore.js';
@@ -303,6 +304,58 @@ const DEFAULT_MAX_BYTES = 25 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 30000;
 const DEFAULT_MAX_REDIRECTS = 5;
 
+export function createPinnedLookup(resolvedIps: string[]): (hostname: string, options: unknown, callback: (err: NodeJS.ErrnoException | null, address: string, family: number) => void) => void {
+    return (_hostname, _options, callback) => {
+        const address = resolvedIps[0];
+        if (!address) {
+            callback(new Error('No validated IP address available'), '', 4);
+            return;
+        }
+        const family = address.includes(':') ? 6 : 4;
+        callback(null, address, family);
+    };
+}
+
+async function fetchPinned(url: string, resolvedIps: string[], signal?: AbortSignal): Promise<PluginFetchResponse> {
+    const parsed = new URL(url);
+    return await new Promise<PluginFetchResponse>((resolvePromise, reject) => {
+        const req = https.request(parsed, {
+            method: 'GET',
+            signal,
+            servername: parsed.hostname,
+            lookup: createPinnedLookup(resolvedIps),
+            headers: {
+                host: parsed.host
+            }
+        }, (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (chunk: Buffer) => { chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); });
+            res.on('end', () => {
+                const body = Buffer.concat(chunks);
+                const headers = {
+                    get: (name: string): string | null => {
+                        const value = res.headers[name.toLowerCase()];
+                        if (Array.isArray(value)) {
+                            return value.join(',');
+                        }
+                        return typeof value === 'string' ? value : null;
+                    }
+                };
+                resolvePromise({
+                    ok: (res.statusCode ?? 500) >= 200 && (res.statusCode ?? 500) < 300,
+                    status: res.statusCode ?? 500,
+                    statusText: res.statusMessage ?? '',
+                    headers,
+                    arrayBuffer: async () => body
+                });
+            });
+            res.on('error', reject);
+        });
+        req.on('error', reject);
+        req.end();
+    });
+}
+
 export async function downloadPluginArchive(url: string, {
     maxBytes = DEFAULT_MAX_BYTES,
     timeoutMs = DEFAULT_TIMEOUT_MS,
@@ -320,9 +373,7 @@ export async function downloadPluginArchive(url: string, {
         throw new Error('Plugin downloads must use https.');
     }
 
-    if (!skipDnsCheck) {
-        await resolvePublicIps(parsed.hostname);
-    }
+    let currentResolvedIps = skipDnsCheck ? [] : await resolvePublicIps(parsed.hostname);
 
     let currentUrl = url;
     let redirects = 0;
@@ -339,10 +390,17 @@ export async function downloadPluginArchive(url: string, {
         const timer = setTimeout(() => controller.abort(), remaining);
         let response: PluginFetchResponse;
         try {
-            if (new URL(currentUrl).protocol !== 'https:') {
+            const currentParsed = new URL(currentUrl);
+            if (currentParsed.protocol !== 'https:') {
                 throw new Error('Plugin downloads must use https.');
             }
-            response = await fetchImpl(currentUrl, { signal: controller.signal, redirect: 'manual' });
+            if (skipDnsCheck) {
+                response = await fetchImpl(currentUrl, { signal: controller.signal, redirect: 'manual' });
+            } else if (fetchImpl !== globalThis.fetch) {
+                response = await fetchImpl(currentUrl, { signal: controller.signal, redirect: 'manual' });
+            } else {
+                response = await fetchPinned(currentUrl, currentResolvedIps, controller.signal);
+            }
         } catch (err) {
             clearTimeout(timer);
             const message = err instanceof Error ? err.message : String(err);
@@ -364,7 +422,7 @@ export async function downloadPluginArchive(url: string, {
                 throw new Error('Plugin download redirects must use https.');
             }
             if (!skipDnsCheck) {
-                await resolvePublicIps(next.hostname);
+                currentResolvedIps = await resolvePublicIps(next.hostname);
             }
             currentUrl = next.href;
             continue;
