@@ -1,10 +1,9 @@
-// Plugin Manifest Verification
-// SHA-256 integrity verification for plugin files
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative, sep, dirname } from 'node:path';
 import { logSecurityEvent } from './securityLog.js';
 import { logger } from '../utils/logger.js';
+import { isPluginVerificationBypassAllowed } from './startupChecks.js';
 
 function hashFile(filePath: string): string {
     return createHash('sha256').update(readFileSync(filePath)).digest('hex');
@@ -46,15 +45,18 @@ export interface VerifyPluginManifestResult {
     errors?: string[];
 }
 
-export function verifyPluginManifest({
+export async function verifyPluginManifest({
     pluginsRoot = join(process.cwd(), 'src'),
     manifestPath = join(process.cwd(), 'plugin-manifest.json'),
     manifestData = null,
     allowUnverified = process.env['ALLOW_UNVERIFIED_PLUGINS'] === '1'
 }: VerifyPluginManifestOptions = {}): Promise<VerifyPluginManifestResult> {
     if (allowUnverified) {
-        logSecurityEvent({ event: 'manifest.verification_skipped', reason: 'ALLOW_UNVERIFIED_PLUGINS is set' });
-        return Promise.resolve({ ok: true, skipped: true, checked: 0 });
+        const bypassAllowed = isPluginVerificationBypassAllowed('manifest.verify', { manifestPath, pluginsRoot });
+        if (bypassAllowed) {
+            logSecurityEvent({ event: 'manifest.verification_skipped', reason: 'ALLOW_UNVERIFIED_PLUGINS is set', manifestPath, pluginsRoot });
+            return { ok: true, skipped: true, checked: 0 };
+        }
     }
 
     if (!manifestData && !existsSync(manifestPath)) {

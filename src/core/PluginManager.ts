@@ -134,7 +134,14 @@ export default class PluginManager {
         await enablePluginsParallel(sortedIds, id => this._pluginRegistry.get(id)?.dependencies ?? [], id => this.enablePlugin(id));
     }
 
+    private thirdPartyPluginsAllowed(): boolean {
+        return process.env['NODE_ENV'] !== 'production' || process.env['ENABLE_THIRD_PARTY_PLUGINS'] === '1';
+    }
+
     _rebuildInstalledPlugins(): void {
+        if (!this.thirdPartyPluginsAllowed()) {
+            return;
+        }
         const optionalDir = path.join(
             process.cwd(),
             this.config?.plugins?.paths?.installed ?? './data/plugins'
@@ -313,6 +320,7 @@ export default class PluginManager {
     }
 
     async installPlugin(id: string): Promise<void> {
+        this.assertThirdPartyPluginsAllowed(`install:${id}`);
         if (this.plugins.has(id)) { throw new Error(`Plugin ${id} is already loaded`); }
 
         const { default: PluginRegistry } = await import('./PluginRegistry.js');
@@ -355,7 +363,14 @@ export default class PluginManager {
         logger.info({ msg: `[PluginManager] Successfully installed plugin ${id}` });
     }
 
+    private assertThirdPartyPluginsAllowed(operation: string): void {
+        if (process.env['NODE_ENV'] === 'production' && process.env['ENABLE_THIRD_PARTY_PLUGINS'] !== '1') {
+            throw new Error(`[SECURITY] Third-party plugins are disabled in production (${operation}). Set ENABLE_THIRD_PARTY_PLUGINS=1 only after isolation controls are verified.`);
+        }
+    }
+
     async loadInstalledPlugin(pluginId: string, dir: string, manifest?: ParsedPluginManifest): Promise<WorkerInfo> {
+        this.assertThirdPartyPluginsAllowed(`load:${pluginId}`);
         manifest ??= await parsePluginManifest({ dir });
         const worker = await this.workerHost.startPlugin({
             pluginId,

@@ -11,6 +11,7 @@ import { verifyArchiveIntegrity } from './PluginInstaller.js';
 import { validatePluginEntry } from './pluginValidator.js';
 import { logger } from '../utils/logger.js';
 import type { PluginManifest } from './pluginValidator.js';
+import { isPluginVerificationBypassAllowed } from '../utils/startupChecks.js';
 
 export interface RegistryEntry {
     id: string;
@@ -68,23 +69,33 @@ export async function installPlugin(entry: RegistryEntry, options: InstallPlugin
         }
         let signer: string | undefined;
         let skipped = false;
-        if (verifySignature) {
-            if (allowUnverified) {
-                logger.warn('ALLOW_UNVERIFIED_PLUGINS=1 set; skipping signature verification');
+        if (!verifySignature) {
+            if (!allowUnverified) {
+                throw new Error('Plugin signature verification cannot be disabled without ALLOW_UNVERIFIED_PLUGINS=1 in a non-production runtime');
+            }
+            const bypassAllowed = isPluginVerificationBypassAllowed('plugin.install.unsigned', { pluginId: manifest.id, downloadUrl: entry.downloadUrl, verifySignature });
+            if (bypassAllowed) {
+                logger.warn('Plugin signature verification disabled for non-production runtime');
                 skipped = true;
-            } else {
-                const bundle = options.sigstoreBundle ?? entry.sigstoreBundle;
-                const publicKey = options.sigstorePublicKey ?? entry.sigstorePublicKey;
-                const sigResult = verifySigstore(destDir, bundle, publicKey);
-                if (!sigResult.verified) {
-                    throw new Error(`Sigstore verification failed: ${sigResult.error ?? 'unknown error'}`);
-                }
-                signer = sigResult.signer;
-                if (sigResult.manifest !== undefined) {
-                    const integrity = verifyArchiveIntegrity(destDir, sigResult.manifest);
-                    if (!integrity.valid) {
-                        throw new Error(`Archive integrity check failed: ${integrity.errors.join('; ')}`);
-                    }
+            }
+        } else if (allowUnverified) {
+            const bypassAllowed = isPluginVerificationBypassAllowed('plugin.install', { pluginId: manifest.id, downloadUrl: entry.downloadUrl });
+            if (bypassAllowed) {
+                logger.warn('ALLOW_UNVERIFIED_PLUGINS=1 set; skipping signature verification for non-production runtime');
+                skipped = true;
+            }
+        } else {
+            const bundle = options.sigstoreBundle ?? entry.sigstoreBundle;
+            const publicKey = options.sigstorePublicKey ?? entry.sigstorePublicKey;
+            const sigResult = verifySigstore(destDir, bundle, publicKey);
+            if (!sigResult.verified) {
+                throw new Error(`Sigstore verification failed: ${sigResult.error ?? 'unknown error'}`);
+            }
+            signer = sigResult.signer;
+            if (sigResult.manifest !== undefined) {
+                const integrity = verifyArchiveIntegrity(destDir, sigResult.manifest);
+                if (!integrity.valid) {
+                    throw new Error(`Archive integrity check failed: ${integrity.errors.join('; ')}`);
                 }
             }
         }

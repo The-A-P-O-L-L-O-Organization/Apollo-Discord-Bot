@@ -1,34 +1,34 @@
-// Startup validation helpers
-// Fail fast with a clear message instead of a confusing Discord login error.
-
 import { createLogger } from './logger.js';
+import { assertPluginVerificationPolicy, canBypassPluginVerification, getPluginVerificationPolicy } from './pluginVerificationPolicy.js';
 
 const logger = createLogger({ component: 'startupChecks' });
 
 const TOKEN_PLACEHOLDERS = new Set(['your-token-here', 'your-discord-bot-token-here']);
 
-/**
- * Warns if ALLOW_UNVERIFIED_PLUGINS is enabled in production
- * @returns void
- */
 export function warnUnverifiedPlugins(): void {
-    const allowUnverified = process.env['ALLOW_UNVERIFIED_PLUGINS'] === '1';
-    const isProduction = process.env['NODE_ENV'] === 'production';
-
-    if (allowUnverified && isProduction) {
-        logger.warn('[SECURITY] ALLOW_UNVERIFIED_PLUGINS is enabled in production! ' +
-            'This disables plugin integrity verification and poses a security risk. ' +
-            'Set ALLOW_UNVERIFIED_PLUGINS=0 or unset it for production deployments.');
+    assertPluginVerificationPolicy('startup');
+    const policy = getPluginVerificationPolicy();
+    if (policy.allowUnverified && !policy.isProduction) {
+        logger.warn('[SECURITY] ALLOW_UNVERIFIED_PLUGINS is enabled. Plugin integrity verification is bypassed for this non-production runtime.');
     }
 }
 
-/**
- * Validates Postgres pool max against database max_connections
- * Warns and caps if pool max exceeds 80% of max_connections
- * @param poolConfig - Pool configuration with min/max
- * @param connectionString - Postgres connection string
- * @returns Promise<void>
- */
+export function assertPluginVerificationStartupPolicy(): void {
+    const policy = getPluginVerificationPolicy();
+    if (policy.allowUnverified) {
+        assertPluginVerificationPolicy('startup');
+        logger.warn('[SECURITY] ALLOW_UNVERIFIED_PLUGINS is enabled. Plugin integrity verification is bypassed for this non-production runtime.');
+        return;
+    }
+    if (policy.isProduction) {
+        logger.info('[SECURITY] Plugin verification policy enforced for production runtime.');
+    }
+}
+
+export function isPluginVerificationBypassAllowed(operation: string, context: Record<string, unknown> = {}): boolean {
+    return canBypassPluginVerification(operation, process.env, context);
+}
+
 export async function validatePostgresPoolMax(
     poolConfig: { max: number } | null | undefined,
     connectionString: string
@@ -53,7 +53,6 @@ export async function validatePostgresPoolMax(
             poolConfig.max = threshold;
         }
     } catch (error) {
-        // If we can't query max_connections, log a warning but don't fail startup
         logger.warn(`[WARN] Could not validate Postgres pool max against max_connections: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
         await testPool.end();
@@ -177,9 +176,32 @@ export function warnMissingOtelEndpoint(): void {
     }
 }
 
+export interface RuntimeValidationOptions {
+    requireDiscordToken?: boolean;
+    requireSocketToken?: boolean;
+    requireHealthAuthToken?: boolean;
+    requireAdminAuthToken?: boolean;
+    requireQueueHmac?: boolean;
+    requireRedisAuth?: boolean;
+}
+
+export async function validateRedisConnection(): Promise<void> {
+    const { createRedisClientFromEnv } = await import('./redisCluster.js');
+    const redis = createRedisClientFromEnv();
+    try {
+        await redis.connect();
+        await redis.ping();
+    } catch (error) {
+        const err = new Error(`[FATAL] Redis connection/authentication failed: ${error instanceof Error ? error.message : String(error)}`);
+        err.cause = error;
+        throw err;
+    } finally {
+        await redis.quit();
+    }
+}
+
 export async function validateRedisAuth(): Promise<void> {
     const isProduction = process.env['NODE_ENV'] === 'production';
-    const { createRedisClient } = await import('./redis.js');
     const { config } = await import('../config/config.js');
 
     if (!isProduction || !config.queue.enabled) {
@@ -193,28 +215,7 @@ export async function validateRedisAuth(): Promise<void> {
         );
     }
 
-    const redis = createRedisClient({
-        mode: 'standalone',
-        url: `redis://${config.queue.redis.host}:${config.queue.redis.port}`,
-        options: {
-            password: config.queue.redis.password,
-            username: config.queue.redis.username,
-            maxRetriesPerRequest: 1,
-            retryStrategy: () => null,
-            lazyConnect: true
-        }
-    });
-
-    try {
-        await redis.connect();
-        await redis.ping();
-    } catch (error) {
-        const err = new Error(`[FATAL] Redis authentication failed: ${error instanceof Error ? error.message : String(error)}`);
-        err.cause = error;
-        throw err;
-    } finally {
-        await redis.quit();
-    }
+    await validateRedisConnection();
 }
 
 export async function validateQueueHmacSecret(): Promise<void> {
@@ -231,5 +232,37 @@ export async function validateQueueHmacSecret(): Promise<void> {
             'Generate a secure random secret (e.g., `openssl rand -hex 32`) ' +
             'and set it in your .env file before starting.'
         );
+    }
+}
+
+export async function validateRuntimeConfig(options: RuntimeValidationOptions = {}): Promise<void> {
+    const { config } = await import('../config/config.js');
+    const isProduction = process.env['NODE_ENV'] === 'production';
+
+    if (options.requireDiscordToken ?? true) {
+        assertDiscordToken(config.discord.token);
+    }
+    assertEncryptionKey(config.ENCRYPTION_KEY);
+    assertOperatorAgreement(config.operator);
+    assertPluginVerificationPolicy('startup');
+
+    if (options.requireHealthAuthToken ?? false) {
+        assertHealthAuthToken();
+    }
+    if (options.requireAdminAuthToken ?? false) {
+        assertAdminAuthToken();
+    }
+    if (options.requireSocketToken ?? false) {
+        validateSocketToken();
+    }
+
+    const requireQueueHmac = options.requireQueueHmac ?? (isProduction && config.queue.enabled);
+    if (requireQueueHmac) {
+        await validateQueueHmacSecret();
+    }
+
+    const requireRedisAuth = options.requireRedisAuth ?? (isProduction && config.queue.enabled);
+    if (requireRedisAuth) {
+        await validateRedisAuth();
     }
 }

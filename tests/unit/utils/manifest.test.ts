@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,6 +23,7 @@ describe('verifyPluginManifest', () => {
     afterEach(() => {
         rmSync(root, { recursive: true, force: true });
         delete process.env['ALLOW_UNVERIFIED_PLUGINS'];
+        vi.unstubAllEnvs();
     });
 
     it('should pass when files match the manifest', async() => {
@@ -65,11 +66,20 @@ describe('verifyPluginManifest', () => {
         expect(result.errors!.some((e: string) => e.includes('no longer exists'))).toBe(true);
     });
 
-    it('should skip when ALLOW_UNVERIFIED_PLUGINS is set', async() => {
-        process.env['ALLOW_UNVERIFIED_PLUGINS'] = '1';
+    it('should skip when ALLOW_UNVERIFIED_PLUGINS is set in non-production', async() => {
+        vi.stubEnv('NODE_ENV', 'development');
+        vi.stubEnv('ALLOW_UNVERIFIED_PLUGINS', '1');
         const result = await verifyPluginManifest({ pluginsRoot: join(root, 'src'), manifestPath: join(root, 'manifest.json') });
         expect(result.ok).toBe(true);
         expect(result.skipped).toBe(true);
+    });
+
+    it('should reject ALLOW_UNVERIFIED_PLUGINS in production', async() => {
+        vi.stubEnv('NODE_ENV', 'production');
+        vi.stubEnv('ALLOW_UNVERIFIED_PLUGINS', '1');
+        await expect(
+            verifyPluginManifest({ pluginsRoot: join(root, 'src'), manifestPath: join(root, 'manifest.json') })
+        ).rejects.toThrow(/not permitted in production/);
     });
 
     it('should read manifest from disk when manifestData not provided', async() => {

@@ -47,9 +47,32 @@ function getRest(): REST {
     return rest;
 }
 
-function signJobData(payload: Record<string, unknown>): Record<string, unknown> {
+const MAX_JOB_AGE_MS = 5 * 60 * 1000;
+const MAX_JOB_FUTURE_SKEW_MS = 30 * 1000;
+
+function getQueueHmacSecret(): string | undefined {
     const secret = (config.queue as Record<string, unknown>)['hmacSecret'] as string | undefined;
+    if (typeof secret === 'string' && secret.length > 0) {
+        return secret;
+    }
+    return undefined;
+}
+
+function isQueueHmacRequired(): boolean {
+    return process.env['NODE_ENV'] === 'production' && config.queue.enabled === true;
+}
+
+function isValidTimestamp(timestamp: unknown): timestamp is number {
+    return typeof timestamp === 'number' && Number.isInteger(timestamp) && Number.isFinite(timestamp) && timestamp > 0;
+}
+
+export function signJobData(payload: Record<string, unknown>): Record<string, unknown> {
+    const secret = getQueueHmacSecret();
     if (!secret) {
+        if (isQueueHmacRequired()) {
+            throw new Error('[HMAC] QUEUE_HMAC_SECRET is required in production when queue is enabled');
+        }
+        logger.warn('[HMAC] QUEUE_HMAC_SECRET not set — creating unsigned job (non-production mode)');
         return { ...payload, _hmacUnsigned: true };
     }
     const timestamp = Date.now();
@@ -59,44 +82,52 @@ function signJobData(payload: Record<string, unknown>): Record<string, unknown> 
     return { ...payload, timestamp, nonce, hmac };
 }
 
-async function verifyJobData(payload: Record<string, unknown>): Promise<boolean> {
-    const secret = (config.queue as Record<string, unknown>)['hmacSecret'] as string | undefined;
+export async function verifyJobData(payload: Record<string, unknown>): Promise<boolean> {
+    const secret = getQueueHmacSecret();
     if (!secret) {
-        // Backward compat: accept unsigned jobs in dev, warn
-        if (process.env['NODE_ENV'] !== 'production') {
-            logger.warn('[HMAC] QUEUE_HMAC_SECRET not set — accepting unsigned job (dev mode)');
+        if (isQueueHmacRequired()) {
+            logger.warn('[HMAC] QUEUE_HMAC_SECRET missing in production — rejecting job');
+            return false;
         }
-        return true;
-    }
-
-    const { hmac, timestamp, nonce, ...rest } = payload;
-    if (!hmac || !timestamp || !nonce) {
-        logger.warn('[HMAC] Missing HMAC fields — rejecting job');
+        if (payload['_hmacUnsigned'] === true) {
+            logger.warn('[HMAC] QUEUE_HMAC_SECRET not set — accepting unsigned job (non-production mode)');
+            return true;
+        }
+        logger.warn('[HMAC] QUEUE_HMAC_SECRET not set and job is not marked unsigned — rejecting job');
         return false;
     }
 
-    // Check timestamp window (5 minutes)
+    const { hmac, timestamp, nonce, ...rest } = payload;
+    if (typeof hmac !== 'string' || typeof nonce !== 'string' || nonce.length === 0) {
+        logger.warn('[HMAC] Missing or invalid HMAC fields — rejecting job');
+        return false;
+    }
+    if (!isValidTimestamp(timestamp)) {
+        logger.warn('[HMAC] Invalid timestamp — rejecting job');
+        return false;
+    }
+
     const now = Date.now();
-    if (now - Number(timestamp) > 5 * 60 * 1000) {
+    if (timestamp > now + MAX_JOB_FUTURE_SKEW_MS) {
+        logger.warn('[HMAC] Job timestamp is outside allowed future skew — rejecting job');
+        return false;
+    }
+    if (now - timestamp > MAX_JOB_AGE_MS) {
         logger.warn('[HMAC] Job timestamp expired — rejecting job');
         return false;
     }
 
-    // Verify HMAC
     const signable = encode({ ...rest, timestamp, nonce });
     const expectedHmac = createHmac('sha256', secret).update(signable).digest('hex');
-    const payloadHmacBuffer = Buffer.from(hmac as string, 'hex');
+    const payloadHmacBuffer = Buffer.from(hmac, 'hex');
     const expectedHmacBuffer = Buffer.from(expectedHmac, 'hex');
     if (payloadHmacBuffer.length !== expectedHmacBuffer.length || !timingSafeEqual(payloadHmacBuffer, expectedHmacBuffer)) {
         logger.warn('[HMAC] HMAC mismatch — rejecting job');
         return false;
     }
 
-    // Nonce deduplication using Redis-backed NonceStore (atomic SET NX EX)
     const store = await getNonceStore();
-    const nonceStr = nonce as string;
-    const timestampNum = timestamp as number;
-    const nonceSet = await store.checkAndSet(nonceStr, timestampNum);
+    const nonceSet = await store.checkAndSet(nonce, timestamp);
     if (!nonceSet) {
         logger.warn('[HMAC] Duplicate nonce — rejecting job (replay attack)');
         return false;

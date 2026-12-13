@@ -62,15 +62,13 @@ export async function getQueueMetrics(queueConfig: ApolloConfig['queue']): Promi
 
     try {
         const { Queue } = await import('bullmq');
-        const { Redis } = await import('ioredis');
+        const { createRedisClientFromEnv } = await import('../utils/redisCluster.js');
 
-        const connection = new Redis({
-            host: queueConfig.redis.host,
-            port: queueConfig.redis.port,
-            password: queueConfig.redis.password ?? undefined,
+        const connection = createRedisClientFromEnv({
             maxRetriesPerRequest: null,
-            protocol: 2
+            lazyConnect: true
         });
+        await connection.connect();
 
         const queue = new Queue(queueConfig.prefix, { connection });
         const startedAt = performance.now();

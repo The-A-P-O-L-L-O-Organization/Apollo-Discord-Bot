@@ -38,6 +38,11 @@ interface SecurityLogEntry {
     pluginPath: string | null;
     expectedHash: string | null;
     actualHash: string | null;
+    operation: string | null;
+    nodeEnv: string | null;
+    manifestPath: string | null;
+    pluginsRoot: string | null;
+    downloadUrl: string | null;
 }
 
 export function logSecurityEvent(fields: Partial<SecurityLogEntry>): SecurityLogEntry {
@@ -58,7 +63,12 @@ export function logSecurityEvent(fields: Partial<SecurityLogEntry>): SecurityLog
         riskLevel: fields.riskLevel ?? null,
         pluginPath: fields.pluginPath ?? null,
         expectedHash: fields.expectedHash ?? null,
-        actualHash: fields.actualHash ?? null
+        actualHash: fields.actualHash ?? null,
+        operation: fields.operation ?? null,
+        nodeEnv: fields.nodeEnv ?? null,
+        manifestPath: fields.manifestPath ?? null,
+        pluginsRoot: fields.pluginsRoot ?? null,
+        downloadUrl: fields.downloadUrl ?? null
     };
 
     logger.info(`[SECURITY] ${JSON.stringify(entry)}`);

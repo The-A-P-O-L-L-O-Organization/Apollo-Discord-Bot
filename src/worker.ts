@@ -1,5 +1,4 @@
 import { Worker, type WorkerOptions as BullWorkerOptions } from 'bullmq';
-import Redis from 'ioredis';
 import type { Redis as RedisType } from 'ioredis';
 import { config } from './config/config.js';
 import { getDb, runMigrations, closeDb } from './db/knex.js';
@@ -9,8 +8,9 @@ import { closeAll as closeQueues } from './queue/queue.js';
 import registerProcessCommand from './queue/jobs/processCommand.js';
 import registerNsfwAnalyze from './queue/jobs/nsfwAnalyze.js';
 import { createLogger } from './utils/logger.js';
-import { warnMissingOtelEndpoint, warnUnverifiedPlugins } from './utils/startupChecks.js';
+import { validateRuntimeConfig, warnMissingOtelEndpoint } from './utils/startupChecks.js';
 import { closeLockRedis } from './utils/lock.js';
+import { createRedisClientFromEnv } from './utils/redisCluster.js';
 import { initializeOtel, shutdownOtel, getBullMqTelemetry } from './observability/otel.js';
 import { performance } from 'node:perf_hooks';
 import {
@@ -43,7 +43,11 @@ export async function startWorker(): Promise<Worker> {
     startPerformanceMetrics();
     setWorkerMemory('worker', process.memoryUsage().rss);
 
-    warnUnverifiedPlugins();
+    await validateRuntimeConfig({
+        requireDiscordToken: true,
+        requireQueueHmac: process.env['NODE_ENV'] === 'production' && config.queue.enabled,
+        requireRedisAuth: process.env['NODE_ENV'] === 'production' && config.queue.enabled
+    });
 
     const otelEndpoint = process.env['OTEL_ENDPOINT'];
     if (otelEndpoint) {
@@ -66,22 +70,14 @@ export async function startWorker(): Promise<Worker> {
     registerNsfwAnalyze();
     logger.info('[Worker] Job handlers registered');
 
-    const { redis } = config.queue;
-    // @ts-expect-error ioredis v6 module export issue (same pattern as utils/redis.ts)
-    const connection: RedisType = new Redis({
-        host: redis.host,
-        port: redis.port,
-        password: redis.password ?? undefined,
+    const connection = createRedisClientFromEnv({
         maxRetriesPerRequest: null,
-        protocol: 2
-    });
+        lazyConnect: true
+    }) as RedisType;
     const redisStartedAt = performance.now();
-    try {
-        await connection.ping();
-        recordRedisOperation('ping', performance.now() - redisStartedAt);
-    } catch (error: unknown) {
-        logger.warn({ err: error as Error }, '[Worker] Redis latency probe failed');
-    }
+    await connection.connect();
+    await connection.ping();
+    recordRedisOperation('ping', performance.now() - redisStartedAt);
 
     worker = new Worker(config.queue.prefix, async (job: Parameters<typeof handleJob>[0]) => {
         logger.info(`[Worker] Received job: ${String(job.name)} (${String(job.id)})`);

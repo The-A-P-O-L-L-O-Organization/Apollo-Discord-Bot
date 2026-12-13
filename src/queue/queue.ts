@@ -1,7 +1,7 @@
 import { createLogger } from '../utils/logger.js';
 import { Queue, type QueueOptions } from 'bullmq';
 import { config } from '../config/config.js';
-import { createRedisClient } from '../utils/redis.js';
+import { createRedisClientFromEnv } from '../utils/redis.js';
 import { encode, decode } from 'msgpackr';
 import type { WorkerRuntimeConfig } from '../types/queue.js';
 import { getBullMqTelemetry } from '../observability/otel.js';
@@ -60,13 +60,10 @@ export async function createQueue(name: string, queueConfig = config.queue): Pro
 
     let q: Queue | NoopQueue;
     if (queueConfig.enabled) {
-        const conn = createRedisClient({
-            mode: 'standalone',
-            options: {
-                family: 4,
-                password: config.queue.redis.password ?? undefined,
-                username: config.queue.redis.username ?? undefined
-            }
+        const conn = createRedisClientFromEnv({
+            family: 4,
+            maxRetriesPerRequest: null,
+            lazyConnect: true
         });
         await conn.connect();
 

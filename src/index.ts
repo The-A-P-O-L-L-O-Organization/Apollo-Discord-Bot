@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { MessageFlags, Client, GatewayIntentBits, Collection, Partials, type ChatInputCommandInteraction, type Interaction } from 'discord.js';
-import { createRedisClient, closeRedisClient as closeRedis } from './utils/redis.js';
+import { createRedisClientFromEnv, closeRedisClient as closeRedis } from './utils/redis.js';
 import type { RedisClient } from './utils/redisCluster.js';
 import { config } from './config/config.js';
 import PluginManager from './core/PluginManager.js';
@@ -16,7 +16,7 @@ import { stopPollScheduler } from './utils/pollScheduler.js';
 import { close as closeDatabase, startWalCheckpointInterval } from './utils/db.js';
 import { closeLockRedis } from './utils/lock.js';
 import { safeError } from './utils/safeError.js';
-import { assertDiscordToken, assertOperatorAgreement, assertEncryptionKey, assertHealthAuthToken, assertAdminAuthToken, validatePostgresPoolMax, validateSocketToken, warnMissingOtelEndpoint, warnUnverifiedPlugins, validateQueueHmacSecret } from './utils/startupChecks.js';
+import { assertDiscordToken, assertOperatorAgreement, assertEncryptionKey, assertHealthAuthToken, assertAdminAuthToken, validatePostgresPoolMax, validateSocketToken, warnMissingOtelEndpoint, assertPluginVerificationStartupPolicy, validateQueueHmacSecret, validateRedisAuth } from './utils/startupChecks.js';
 import { initializeOtel, shutdownOtel } from './observability/otel.js';
 import { startHealthServer, stopHealthServer } from './utils/healthServer.js';
 import { startAdminServer, stopAdminServer } from './admin/server.js';
@@ -297,7 +297,12 @@ let leaderRedis: RedisClient | undefined;
 if (RUN_MODE === 'worker') {
     logger.info('[INFO] Starting in WORKER mode');
     try {
-        assertOperatorAgreement(config.operator);
+        const { validateRuntimeConfig } = await import('./utils/startupChecks.js');
+        await validateRuntimeConfig({
+            requireDiscordToken: true,
+            requireQueueHmac: process.env['NODE_ENV'] === 'production' && config.queue.enabled,
+            requireRedisAuth: process.env['NODE_ENV'] === 'production' && config.queue.enabled
+        });
     } catch (error) {
         logger.error((error as Error).message);
         process.exit(1);
@@ -307,8 +312,8 @@ if (RUN_MODE === 'worker') {
 } else {
     if (config.queue.enabled) {
         registerProcessCommand();
-        const pub = createRedisClient({ mode: 'standalone', url: process.env['REDIS_URL'] });
-        const sub = createRedisClient({ mode: 'standalone', url: process.env['REDIS_URL'] });
+        const pub = createRedisClientFromEnv({ lazyConnect: true });
+        const sub = createRedisClientFromEnv({ lazyConnect: true });
         await pub.connect();
         await sub.connect();
         eventPub = pub;
@@ -435,7 +440,10 @@ if (RUN_MODE === 'worker') {
                 await validatePostgresPoolMax(pg.pool, connectionString);
             }
 
-            warnUnverifiedPlugins();
+            assertPluginVerificationStartupPolicy();
+            if (config.queue.enabled) {
+                await validateRedisAuth();
+            }
 
             // Initialize OpenTelemetry if endpoint is configured
             const otelEndpoint = process.env['OTEL_ENDPOINT'];
@@ -459,7 +467,7 @@ if (RUN_MODE === 'worker') {
     }
 
     if (config.queue.enabled) {
-        const redis = createRedisClient({ mode: 'standalone', url: process.env['REDIS_URL'] });
+        const redis = createRedisClientFromEnv({ lazyConnect: true });
         await redis.connect();
         leaderRedis = redis;
 

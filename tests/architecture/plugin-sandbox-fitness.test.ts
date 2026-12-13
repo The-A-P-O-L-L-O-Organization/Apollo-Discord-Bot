@@ -26,11 +26,10 @@ describe('Plugin sandbox fitness functions', () => {
 
     it('ALLOW_UNVERIFIED_PLUGINS=1 bypass is never active in production', async () => {
         vi.stubEnv('NODE_ENV', 'production');
-        vi.stubEnv('ALLOW_UNVERIFIED_PLUGINS', '0');
-        const result = await verifyPluginManifest({ pluginsRoot: MISSING_DIR, manifestData: {} });
-        expect(result.skipped).not.toBe(true);
-        expect(result.ok).toBe(true);
-        expect(process.env['ALLOW_UNVERIFIED_PLUGINS']).not.toBe('1');
+        vi.stubEnv('ALLOW_UNVERIFIED_PLUGINS', '1');
+        await expect(verifyPluginManifest({ pluginsRoot: MISSING_DIR, manifestData: {} })).rejects.toThrow(
+            /ALLOW_UNVERIFIED_PLUGINS=1 is not permitted in production/
+        );
     });
 
     it('manifest verification detects entries missing from disk', async () => {

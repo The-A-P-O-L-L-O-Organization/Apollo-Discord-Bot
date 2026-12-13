@@ -4,7 +4,10 @@ import { logger } from './logger.js';
 
 export type RedisClient = RedisType | ClusterType;
 
-const _Redis = Redis as unknown as new (options?: RedisOptions) => RedisType;
+const _Redis = Redis as unknown as {
+    new (options?: RedisOptions): RedisType;
+    new (url: string, options?: RedisOptions): RedisType;
+};
 const _Cluster = (Redis as unknown as { Cluster: new (nodes: ClusterNode[], options?: ClusterOptions) => ClusterType }).Cluster;
 
 export interface RedisConnectionConfig {
@@ -99,9 +102,11 @@ export function createRedisClient(config: RedisConnectionConfig): RedisClient {
 
     case 'standalone':
     default: {
-        const url = config.url ?? process.env['REDIS_URL'] ?? 'redis://localhost:6379';
-        const standaloneOptions = { ...baseOptions, url };
-        const standalone = new _Redis(standaloneOptions);
+        const url = config.url ?? process.env['REDIS_URL'];
+        const standaloneOptions: RedisOptions = { ...baseOptions, ...config.options };
+        const standalone = url
+            ? new _Redis(url, standaloneOptions)
+            : new _Redis(standaloneOptions);
         standalone.on('error', (err: Error) => {
             logger.error({ err, msg: '[REDIS:standalone] Connection error' });
         });
@@ -119,23 +124,70 @@ export function createRedisClient(config: RedisConnectionConfig): RedisClient {
     }
 }
 
-export function createRedisClientFromEnv(): RedisClient {
+export interface RedisEnvOptions {
+    host?: string;
+    port?: number;
+    password?: string;
+    username?: string;
+    db?: number;
+    tls?: boolean;
+    family?: number;
+    maxRetriesPerRequest?: number | null;
+    lazyConnect?: boolean;
+}
+
+export function buildRedisOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): RedisOptions {
+    const tlsEnabled = env['REDIS_TLS'] === 'true';
+    const options: RedisOptions = {
+        host: env['REDIS_HOST'] ?? 'localhost',
+        port: parseInt(env['REDIS_PORT'] ?? '6379', 10),
+        password: env['REDIS_PASSWORD'] || undefined,
+        username: env['REDIS_USERNAME'] || undefined,
+        db: parseInt(env['REDIS_DB'] ?? '0', 10)
+    };
+    if (tlsEnabled) {
+        options.tls = {} as RedisOptions['tls'];
+    }
+    return options;
+}
+
+export function createRedisClientFromEnv(overrides: RedisEnvOptions = {}): RedisClient {
     const mode = (process.env['REDIS_MODE'] as 'standalone' | 'sentinel' | 'cluster') || 'standalone';
+    const baseOptions = buildRedisOptionsFromEnv();
+    const options: RedisOptions = {
+        ...baseOptions
+    };
+    if (overrides.host !== undefined) { options.host = overrides.host; }
+    if (overrides.port !== undefined) { options.port = overrides.port; }
+    if (overrides.password !== undefined) { options.password = overrides.password; }
+    if (overrides.username !== undefined) { options.username = overrides.username; }
+    if (overrides.db !== undefined) { options.db = overrides.db; }
+    if (overrides.family !== undefined) { options.family = overrides.family; }
+    if (overrides.maxRetriesPerRequest !== undefined) { options.maxRetriesPerRequest = overrides.maxRetriesPerRequest; }
+    if (overrides.lazyConnect !== undefined) { options.lazyConnect = overrides.lazyConnect; }
+    if (overrides.tls === true) {
+        options.tls = {} as RedisOptions['tls'];
+    } else if (overrides.tls === false) {
+        delete options.tls;
+    }
 
     if (mode === 'cluster') {
         return createRedisClient({
             mode: 'cluster',
-            urls: process.env['REDIS_CLUSTER_URLS']?.split(',') ?? []
+            urls: process.env['REDIS_CLUSTER_URLS']?.split(',').filter(Boolean) ?? [],
+            options
         });
     }
 
     if (mode === 'sentinel') {
         return createRedisClient({
             mode: 'sentinel',
-            sentinelUrls: process.env['REDIS_SENTINEL_URLS']?.split(',') ?? [],
-            sentinelName: process.env['REDIS_SENTINEL_NAME']
+            sentinelUrls: process.env['REDIS_SENTINEL_URLS']?.split(',').filter(Boolean) ?? [],
+            sentinelName: process.env['REDIS_SENTINEL_NAME'],
+            options
         });
     }
 
-    return createRedisClient({ mode: 'standalone' });
+    const url = process.env['REDIS_URL'];
+    return createRedisClient({ mode: 'standalone', url: url || undefined, options });
 }

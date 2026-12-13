@@ -58,14 +58,12 @@ export default {
 
             if (config.queue.enabled) {
                 try {
-                    const { Redis } = await import('ioredis');
-                    const redis = new Redis({
-                        host: config.queue.redis.host,
-                        port: config.queue.redis.port,
-                        password: config.queue.redis.password ?? undefined,
+                    const { createRedisClientFromEnv } = await import('../../../utils/redisCluster.js');
+                    const redis = createRedisClientFromEnv({
                         maxRetriesPerRequest: null,
-                        protocol: 2
+                        lazyConnect: true
                     });
+                    await redis.connect();
                     const leader = await redis.get('apollo:gateway:leader');
                     await redis.quit();
                     fields.push({ name: t('system.leader'), value: leader ?? t('system.leaderNone'), inline: true });

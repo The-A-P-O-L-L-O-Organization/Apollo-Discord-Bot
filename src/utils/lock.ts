@@ -1,7 +1,7 @@
 // Distributed Locking Utility
 // Redis-based distributed locks with automatic cleanup
 import { config } from '../config/config.js';
-import { createRedisClient, closeRedisClient } from './redis.js';
+import { createRedisClientFromEnv, closeRedisClient } from './redis.js';
 import type { RedisClient } from './redisCluster.js';
 
 const LOCK_PREFIX = 'apollo:lock:';
@@ -21,7 +21,7 @@ let _lockRedis: RedisClient | null = null;
 export async function getLockRedis(): Promise<RedisClient | null> {
     if (_lockRedis) {return _lockRedis;}
     if (!config.queue.enabled) {return null;}
-    _lockRedis = createRedisClient({ mode: 'standalone', url: process.env['REDIS_URL'] });
+    _lockRedis = createRedisClientFromEnv({ lazyConnect: true });
     await _lockRedis.connect();
     return _lockRedis;
 }
