@@ -14,7 +14,6 @@ import { PluginLoader } from './PluginLoader.js';
 import { PluginEnabler } from './PluginEnabler.js';
 import { PluginDisabler } from './PluginDisabler.js';
 import { PluginReloader } from './PluginReloader.js';
-import { PluginInstaller } from './PluginInstaller.js';
 import { WorkerPluginProxy } from './WorkerPluginProxy.js';
 import { sortByDependencies, enablePluginsParallel } from './PluginDependencyResolver.js';
 import { CommandSync } from './CommandSync.js';
@@ -73,7 +72,6 @@ export default class PluginManager {
     private _enabler: PluginEnabler;
     private _disabler: PluginDisabler;
     private _reloader: PluginReloader;
-    private _installer: PluginInstaller;
     private _builtinLoader = new BuiltinPluginLoader();
 
     constructor(client: TypedClient, bus: EventBusImpl) {
@@ -92,7 +90,6 @@ export default class PluginManager {
         this._enabler = new PluginEnabler({ workerHost: this.workerHost as unknown as { startPlugin: (opts: { pluginId: string; dir: string; capabilities: string[]; manifest: unknown }) => Promise<{ child: unknown; granted: string[]; manifest: unknown }>; terminateWorker: (id: string) => boolean; isDisabled: (id: string) => boolean }, eventBus: this.bus, commandSync: this._commandSync });
         this._disabler = new PluginDisabler({ workerHost: this.workerHost, eventBus: this.bus });
         this._reloader = new PluginReloader({ loader: this._loader, disabler: this._disabler, enabler: this._enabler });
-        this._installer = new PluginInstaller({ baseDir: './data/plugins' });
     }
 
     async loadAll(config: ApolloConfig): Promise<void> {

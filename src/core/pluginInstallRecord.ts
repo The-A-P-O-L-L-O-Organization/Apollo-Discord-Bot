@@ -120,3 +120,100 @@ export function verifyInstalledPlugin(pluginDir: string, baseDir: string, plugin
 
     return { ok: errors.length === 0, errors };
 }
+
+export interface ArchiveIntegrityResult {
+    valid: boolean;
+    errors: string[];
+}
+
+export interface ArchiveManifestLike {
+    files: Record<string, string>;
+    entry: string;
+    pluginId: string;
+    capabilities: string[];
+}
+
+function walkFiles(dir: string, base: string, out: string[] = []): string[] {
+    for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        const rel = relative(base, full).split(sep).join('/');
+        const st = lstatSync(full);
+        if (st.isSymbolicLink()) {
+            out.push(rel + '?symlink');
+        } else if (st.isDirectory()) {
+            walkFiles(full, base, out);
+        } else if (st.isFile()) {
+            out.push(rel);
+        } else {
+            out.push(rel + '?special');
+        }
+    }
+    return out;
+}
+
+export function verifyArchiveIntegrity(
+    pluginDir: string,
+    manifest: ArchiveManifestLike
+): ArchiveIntegrityResult {
+    const errors: string[] = [];
+    const manifestFiles = manifest.files ?? {};
+
+    for (const [filePath, expectedHash] of Object.entries(manifestFiles)) {
+        const fullPath = join(pluginDir, filePath);
+        if (!existsSync(fullPath)) {
+            errors.push(`Missing file: ${filePath}`);
+            continue;
+        }
+        const st = lstatSync(fullPath);
+        if (st.isSymbolicLink()) {
+            errors.push(`Symlink not allowed: ${filePath}`);
+            continue;
+        }
+        if (!st.isFile()) {
+            errors.push(`Non-regular file not allowed: ${filePath}`);
+            continue;
+        }
+        const actual = createHash('sha256').update(readFileSync(fullPath)).digest('hex');
+        if (actual !== expectedHash) {
+            errors.push(`Hash mismatch for ${filePath}: expected ${expectedHash}, got ${actual}`);
+        }
+    }
+
+    const actualFiles = walkFiles(pluginDir, pluginDir);
+    for (const rel of actualFiles) {
+        if (rel.endsWith('?symlink')) {
+            errors.push(`Unexpected symlink: ${rel.slice(0, -'?symlink'.length)}`);
+            continue;
+        }
+        if (rel.endsWith('?special')) {
+            errors.push(`Unexpected special file: ${rel.slice(0, -'?special'.length)}`);
+            continue;
+        }
+        if (!(rel in manifestFiles)) {
+            errors.push(`Unexpected file not in manifest: ${rel}`);
+        }
+    }
+
+    const pluginJsonPath = join(pluginDir, 'plugin.json');
+    if (existsSync(pluginJsonPath)) {
+        let pluginJson: Record<string, unknown>;
+        try {
+            pluginJson = JSON.parse(readFileSync(pluginJsonPath, 'utf-8')) as Record<string, unknown>;
+        } catch {
+            return { valid: false, errors: [...errors, 'plugin.json is not valid JSON'] };
+        }
+        if (pluginJson['id'] !== manifest.pluginId) {
+            errors.push(`plugin.json id mismatch: ${String(pluginJson['id'])} vs ${manifest.pluginId}`);
+        }
+        const manifestCaps = new Set(manifest.capabilities ?? []);
+        const caps = pluginJson['capabilities'];
+        if (Array.isArray(caps)) {
+            for (const cap of caps as unknown[]) {
+                if (typeof cap === 'string' && !manifestCaps.has(cap)) {
+                    errors.push(`Plugin requests undeclared capability: ${cap}`);
+                }
+            }
+        }
+    }
+    return { valid: errors.length === 0, errors };
+}

@@ -13,7 +13,7 @@ Owns plugin lifecycle, cross-pod event distribution, and plugin integrity. Provi
 | `PluginEnabler.ts` | Plugin enabling with capability signing and command sync. |
 | `PluginDisabler.ts` | Plugin disabling with onDisable and event unsubscription. |
 | `PluginReloader.ts` | Disable-then-enable reload of a single plugin. |
-| `PluginInstaller.ts` | Install from a source path with Sigstore verification and hashing. |
+| `pluginInstallRecord.ts` | Local install record persistence and archive/install integrity verification. |
 | `PluginDependencyResolver.ts` | Topological sortByDependencies plus parallel enable groups. |
 | `CommandSync.ts` | Discord application-command REST sync per plugin and global. |
 | `BuiltinPluginLoader.ts` | First-party plugin class import with manifest hash check. |
@@ -31,7 +31,7 @@ Subdirectory `worker/` holds sandboxed third-party plugin execution; see `src/co
 
 ## Design
 - `Plugin.ts`: abstract class extending nothing external. Holds `commands`, `eventHandlers`, `schedulers` maps, lifecycle hooks `onLoad`, `onEnable`, `onDisable`, `onUnload`. Loads `commands/` and `events/` modules from its own directory. Exposes `manager.registerSocketHandler(namespace, handler)` reference for `namespace.action` socket RPC.
-- `PluginManager.ts`: coordinator delegating to focused helpers: `PluginLoader.ts`, `PluginEnabler.ts`, `PluginDisabler.ts`, `PluginReloader.ts`, `PluginInstaller.ts`, `PluginDependencyResolver.ts` (`sortByDependencies`, `enablePluginsParallel`), `CommandSync.ts`, `BuiltinPluginLoader.ts`. Tracks `plugins`, `installedPlugins`, `_capabilityIndex`, `_socketHandlers`. Owns a `WorkerHost` for sandboxed third-party plugins.
+- `PluginManager.ts`: coordinator delegating to focused helpers: `PluginLoader.ts`, `PluginEnabler.ts`, `PluginDisabler.ts`, `PluginReloader.ts`, `PluginDependencyResolver.ts` (`sortByDependencies`, `enablePluginsParallel`), `CommandSync.ts`, `BuiltinPluginLoader.ts`. Tracks `plugins`, `installedPlugins`, `_capabilityIndex`, `_socketHandlers`. Owns a `WorkerHost` for sandboxed third-party plugins.
 - `EventBus.ts`: facade delegating to the `eventBus/` modules. Public API unchanged (`on`, `once`, `emit`, `provide`, `call`, `provideState`, `getState`, `setState`, `watchState`) plus `createView` and `viewFor` returning cached `PluginBusView` instances (disposed views are replaced), `rpcEntryFor`, `callWithTimeout`, and `provideStateWithTtl`. Event names use `plugin.action` form. Optional cross-pod replication via injected Redis pub/sub clients and `podId`; published event messages carry `_sourcePodId` and `_event` wire fields on channel `apollo:event:${event}`, and own-pod messages are skipped on receive.
 - `eventBus/pluginBusView.ts`: per-plugin view exposed as the `Plugin.busView` getter. Emits must use the plugin's own `${pluginId}:` prefix, `on` and `once` accept own-prefix or bare names, foreign namespaces throw at registration, emits validate payloads against registered schemas, RPC calls honor provider `timeoutMs` metadata with a 5000 ms default, state keys are scoped `${pluginId}:${key}` with opt-in TTL, and `dispose` is idempotent, removes all plugin registrations, and makes every later method throw. Documented gap: cross-pod received messages dispatch without schema validation.
 - `eventBus/eventCore.ts`: handler sets with priority sort and filter matching, subscribe-on-first and unsubscribe-on-last Redis channels, `handleCrossPodEvent` routing, and health counters.
@@ -51,7 +51,7 @@ Subdirectory `worker/` holds sandboxed third-party plugin execution; see `src/co
 4. Events: plugins use `this.busView.on(event, handler)` and `this.busView.emit('plugin.action', payload)`; the view registers contracts and validates namespace and schema before delegating to the facade, which runs local handlers and, when cross-pod is enabled, publishes over Redis pub/sub to other pods. Raw `bus.on` and `bus.emit` remain the compatibility surface.
 5. Disposal: `PluginManager.disablePlugin` and `PluginReloader` call `bus.viewFor(id)?.dispose()` plus `bus.removeAll(id)` so re-enabling yields a fresh live view; `Plugin.busView` resolves through the cached view map.
 6. Socket RPC: plugins call `manager.registerSocketHandler('namespace.action', handler)`; `src/cli/socket-server.ts` dispatches socket messages to those handlers.
-7. Installed plugins: `PluginInstaller` downloads via `pluginDownloader`, verifies via `pluginSigstore` and `worker/pluginManifest.ts`, then `WorkerHost.startPlugin` forks `workerChild.ts` with signed capabilities.
+7. Installed plugins: `pluginDownloader` downloads/verifies archives, persists install records, and `PluginManager`/`WorkerHost` reverify before load/start.
 
 ## Integration
 - Consumes `src/utils/logger.ts` (pino, never console), `src/utils/manifest.ts`, `src/utils/securityLog.ts`, `src/config/config.ts` (`config.plugins`), `src/types/plugin.ts` and `src/types/shared.ts`.

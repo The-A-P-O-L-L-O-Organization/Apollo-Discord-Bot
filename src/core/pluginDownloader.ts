@@ -8,7 +8,7 @@ import https from 'node:https';
 import AdmZip from 'adm-zip';
 import { verifySigstoreSignature, SigstoreVerificationError } from './pluginSigstore.js';
 import { verifySigstore } from './pluginSigstore.js';
-import { verifyArchiveIntegrity } from './PluginInstaller.js';
+import { verifyArchiveIntegrity } from './pluginInstallRecord.js';
 import { validatePluginEntry } from './pluginValidator.js';
 import { logger } from '../utils/logger.js';
 import type { PluginManifest } from './pluginValidator.js';

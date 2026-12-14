@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'nod
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { verifyArchiveIntegrity } from '../../src/core/PluginInstaller.js';
+import { verifyArchiveIntegrity } from '../../src/core/pluginInstallRecord.js';
 import { writeInstallRecord, verifyInstalledPlugin } from '../../src/core/pluginInstallRecord.js';
 
 function hash(content: string): string {
