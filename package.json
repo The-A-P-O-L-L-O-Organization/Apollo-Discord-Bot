@@ -96,7 +96,7 @@
     "@bufbuild/protoc-gen-es": "^2.17.0",
     "@testcontainers/redis": "^12.2.2",
     "@types/better-sqlite3": "^9.6.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
     "@vitest/coverage-v8": "^5.1.2",
