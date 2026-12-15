@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { tryAcquireLock, releaseLock as releaseLeaderLock, GLOBAL_LEADER_LOCK_KEY } from '../../src/gateway/leader.js';
+import { acquireGlobalLeaderLease, FENCING_COUNTER_KEY, GLOBAL_LEADER_LOCK_KEY } from '../../src/gateway/leader.js';
+import { FencingTokenManager } from '../../src/gateway/fencing.js';
 import { acquireLock, releaseLock } from '../../src/utils/lock.js';
 import { EventBusImpl } from '../../src/core/EventBus.js';
 import type { RedisClient } from '../../src/utils/redisCluster.js';
@@ -175,25 +176,28 @@ describe.skipIf(!CHAOS_ENABLED)('chaos: redis outage', () => {
         const redis = new FakeRedis();
         const client = redis as unknown as RedisClient;
 
-        const initial = await tryAcquireLock(client, GLOBAL_LEADER_LOCK_KEY, 'pod-a', 5000);
-        expect(initial).toBe(true);
+        const initial = await acquireGlobalLeaderLease(client, 'pod-a', 5000);
+        expect(initial).not.toBeNull();
 
         redis.available = false;
-        let electionDuringOutage: boolean | 'error';
+        let electionDuringOutage: unknown = 'ok';
         try {
-            electionDuringOutage = await tryAcquireLock(client, GLOBAL_LEADER_LOCK_KEY, 'pod-b', 5000);
+            electionDuringOutage = await acquireGlobalLeaderLease(client, 'pod-b', 5000);
         } catch {
             electionDuringOutage = 'error';
         }
         expect(electionDuringOutage).toBe('error');
 
         redis.available = true;
-        expect(await redis.get(GLOBAL_LEADER_LOCK_KEY)).toBe('pod-a');
+        const raw = await redis.get(GLOBAL_LEADER_LOCK_KEY);
+        expect(raw).toContain('pod-a');
 
-        await releaseLeaderLock(client, GLOBAL_LEADER_LOCK_KEY, 'pod-a');
-        const reelect = await tryAcquireLock(client, GLOBAL_LEADER_LOCK_KEY, 'pod-b', 5000);
-        expect(reelect).toBe(true);
-        expect(await redis.get(GLOBAL_LEADER_LOCK_KEY)).toBe('pod-b');
+        await initial!.release();
+        const reelect = await acquireGlobalLeaderLease(client, 'pod-b', 5000);
+        expect(reelect).not.toBeNull();
+        expect((await redis.get(GLOBAL_LEADER_LOCK_KEY))).toContain('pod-b');
+        expect(await redis.get(FENCING_COUNTER_KEY)).toBe(String(reelect!.token));
+        await reelect!.release();
     });
 
     it('buffers queue jobs during the outage and delivers exactly once on recovery', async () => {

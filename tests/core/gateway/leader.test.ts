@@ -1,71 +1,77 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { LeaderRedis } from '../../../src/gateway/leader.js';
 
+function makeRedis() {
+    return {
+        eval: vi.fn(),
+        evalsha: vi.fn(),
+        script: vi.fn().mockResolvedValue('sha'),
+        get: vi.fn(),
+        set: vi.fn(),
+        quit: vi.fn(),
+    };
+}
+
 describe('Leader election', () => {
-  beforeEach(() => {
-    vi.resetModules();
-  });
+    beforeEach(() => {
+        vi.resetModules();
+        vi.clearAllMocks();
+    });
 
-  it('should elect a leader via SET NX', async () => {
-    const mockRedis = {
-      set: vi.fn().mockResolvedValue('OK'),
-      get: vi.fn().mockResolvedValue('pod-a'),
-      quit: vi.fn(),
-    };
+    it('acquires global leader lease with fencing token', async () => {
+        const redis = makeRedis();
+        redis.evalsha.mockResolvedValueOnce(7); // acquire
+        redis.evalsha.mockResolvedValue(1); // heartbeat renew
 
-    const { tryAcquireLock } = await import('../../../src/gateway/leader.js');
-    const result = await tryAcquireLock(mockRedis as unknown as LeaderRedis, 'apollo:gateway:leader', 'pod-a', 10000);
-    expect(result).toBe(true);
-    expect(mockRedis.set).toHaveBeenCalledWith(
-      'apollo:gateway:leader', 'pod-a', 'PX', 10000, 'NX'
-    );
-  });
+        const { acquireGlobalLeaderLease } = await import('../../../src/gateway/leader.js');
+        const lease = await acquireGlobalLeaderLease(redis as unknown as LeaderRedis, 'pod-a', 10000);
 
-  it('should return false when lock is held by another', async () => {
-    const mockRedis = {
-      set: vi.fn().mockResolvedValue(null),
-      quit: vi.fn(),
-    };
+        expect(lease).not.toBeNull();
+        expect(lease?.token).toBe(7);
+        expect(lease?.podId).toBe('pod-a');
 
-    const { tryAcquireLock } = await import('../../../src/gateway/leader.js');
-    const result = await tryAcquireLock(mockRedis as unknown as LeaderRedis, 'pod-b', 10000 as unknown as string);
-    expect(result).toBe(false);
-  });
+        const acquireCall = redis.evalsha.mock.calls[0];
+        expect(acquireCall[2]).toContain('fencing');
+        expect(acquireCall[3]).toContain('leader');
+        expect(acquireCall[4]).toBe('pod-a');
+        expect(acquireCall[5]).toBe('10000');
 
-  it('should release lock only if still owned by us', async () => {
-    const calls = [];
-    const mockRedis = {
-      eval: vi.fn(async (script, keys, args) => {
-        calls.push({ script, keys, args });
-        return 1;
-      }),
-      quit: vi.fn(),
-    };
+        await lease?.release();
+    });
 
-    const { releaseLock } = await import('../../../src/gateway/leader.js');
-    await releaseLock(mockRedis as unknown as LeaderRedis, 'pod-b', undefined as unknown as string);
-    expect(calls.length).toBe(1);
-  });
+    it('returns null when lease is already held', async () => {
+        const redis = makeRedis();
+        redis.evalsha.mockResolvedValueOnce(0);
 
-  it('should start and stop heartbeat', async () => {
-    vi.useFakeTimers();
-    const mockRedis = {
-      set: vi.fn().mockResolvedValue('OK'),
-      quit: vi.fn(),
-    };
+        const { acquireGlobalLeaderLease } = await import('../../../src/gateway/leader.js');
+        const lease = await acquireGlobalLeaderLease(redis as unknown as LeaderRedis, 'pod-b', 10000);
 
-    const { startHeartbeat, stopHeartbeat } = await import('../../../src/gateway/leader.js');
-    await startHeartbeat(mockRedis as unknown as LeaderRedis, 'apollo:gateway:leader', 'pod-a', 6000);
+        expect(lease).toBeNull();
+    });
 
-    vi.advanceTimersByTime(2000);
-    expect(mockRedis.set).toHaveBeenCalledWith('apollo:gateway:leader', 'pod-a', 'PX', 6000, 'XX');
+    it('renews lease with owner + token and releases with owner + token', async () => {
+        const redis = makeRedis();
+        redis.evalsha
+            .mockResolvedValueOnce(9) // acquire
+            .mockResolvedValueOnce(1) // initial heartbeat
+            .mockResolvedValueOnce(1); // release
 
-    stopHeartbeat();
-    vi.advanceTimersByTime(2000);
-    const callCount = mockRedis.set.mock.calls.length;
-    vi.advanceTimersByTime(3000);
-    expect(mockRedis.set.mock.calls.length).toBe(callCount);
+        const { acquireGlobalLeaderLease } = await import('../../../src/gateway/leader.js');
+        const lease = await acquireGlobalLeaderLease(redis as unknown as LeaderRedis, 'pod-a', 10000);
+        expect(lease).not.toBeNull();
 
-    vi.useRealTimers();
-  });
+        const heartbeatCall = redis.evalsha.mock.calls[1];
+        expect(heartbeatCall[2]).toContain('leader');
+        expect(heartbeatCall[3]).toBe('pod-a');
+        expect(heartbeatCall[4]).toBe('9');
+        expect(heartbeatCall[5]).toBe('10000');
+
+        const released = await lease!.release();
+        expect(released).toBe(true);
+
+        const releaseCall = redis.evalsha.mock.calls[2];
+        expect(releaseCall[2]).toContain('leader');
+        expect(releaseCall[3]).toBe('pod-a');
+        expect(releaseCall[4]).toBe('9');
+    });
 });

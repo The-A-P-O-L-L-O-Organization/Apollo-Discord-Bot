@@ -1,52 +1,16 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import {
-    tryAcquireLock,
-    startHeartbeat,
-    stopHeartbeat,
-    GLOBAL_LEADER_LOCK_KEY,
-    FENCING_COUNTER_KEY
-} from '../../src/gateway/leader.js';
+import { describe, it, expect } from 'vitest';
+import { acquireGlobalLeaderLease, FENCING_COUNTER_KEY, GLOBAL_LEADER_LOCK_KEY } from '../../src/gateway/leader.js';
 import { FencingTokenManager } from '../../src/gateway/fencing.js';
 import type { RedisClient } from '../../src/utils/redisCluster.js';
 
 const CHAOS_ENABLED = process.env['CHAOS_TESTS'] === '1';
 
-function hashScript(text: string): string {
-    let hash = 0;
-    for (let index = 0; index < text.length; index += 1) {
-        const code = text.charCodeAt(index);
-        hash = (hash * 31 + code) | 0;
-    }
-    return `sha-${hash}`;
-}
-
-function parsePxTtl(args: Array<string | number>, upper: string[]): number | null {
-    const pxIndex = upper.indexOf('PX');
-    if (pxIndex < 0) {
-        return null;
-    }
-    const raw = args[pxIndex + 1];
-    if (typeof raw === 'number') {
-        return raw;
-    }
-    if (typeof raw === 'string') {
-        const parsed = Number.parseInt(raw, 10);
-        if (!Number.isNaN(parsed)) {
-            return parsed;
-        }
-    }
-    return null;
-}
-
 function sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => {
-        setTimeout(resolve, ms);
-    });
+    return new Promise((resolve) => { setTimeout(resolve, ms); });
 }
 
 class FakeRedis {
     private store = new Map<string, { value: string; expiresAt: number | null }>();
-    private scripts = new Map<string, string>();
     public available = true;
 
     private failIfPartitioned(): void {
@@ -57,9 +21,7 @@ class FakeRedis {
 
     private read(key: string): string | null {
         const entry = this.store.get(key);
-        if (entry === undefined) {
-            return null;
-        }
+        if (!entry) return null;
         if (entry.expiresAt !== null && Date.now() >= entry.expiresAt) {
             this.store.delete(key);
             return null;
@@ -67,24 +29,23 @@ class FakeRedis {
         return entry.value;
     }
 
-    async set(key: string, value: string, ...args: Array<string | number>): Promise<'OK' | null> {
-        this.failIfPartitioned();
-        const upper = args.map((arg) => String(arg).toUpperCase());
-        const ttl = parsePxTtl(args, upper);
-        const current = this.read(key);
-        if (upper.includes('NX') && current !== null) {
-            return null;
-        }
-        if (upper.includes('XX') && current === null) {
-            return null;
-        }
-        this.store.set(key, { value, expiresAt: ttl === null ? null : Date.now() + ttl });
-        return 'OK';
-    }
-
     async get(key: string): Promise<string | null> {
         this.failIfPartitioned();
         return this.read(key);
+    }
+
+    async set(key: string, value: string, ...args: Array<string | number>): Promise<'OK' | null> {
+        this.failIfPartitioned();
+        const upper = args.map((a) => String(a).toUpperCase());
+        const pxIdx = upper.indexOf('PX');
+        const ttl = pxIdx >= 0 ? Number(args[pxIdx + 1]) : null;
+        const hasNx = upper.includes('NX');
+        const hasXx = upper.includes('XX');
+        const cur = this.read(key);
+        if (hasNx && cur !== null) return null;
+        if (hasXx && cur === null) return null;
+        this.store.set(key, { value, expiresAt: ttl === null ? null : Date.now() + ttl });
+        return 'OK';
     }
 
     async del(...keys: string[]): Promise<number> {
@@ -99,168 +60,126 @@ class FakeRedis {
         return removed;
     }
 
-    async incr(key: string): Promise<number> {
+    async script(_subcommand: string, _text: string): Promise<string> {
         this.failIfPartitioned();
-        const current = this.read(key);
+        return 'sha-mock';
+    }
+
+    async eval(scriptText: string, _numKeys: number, ...args: string[]): Promise<number | null> {
+        this.failIfPartitioned();
+        return this.runScript(scriptText, args);
+    }
+
+    async evalsha(_sha: string, _numKeys: number, ...args: string[]): Promise<number | null> {
+        this.failIfPartitioned();
+        // tests call through evalsha after initialize; delegate by looking at args shape not possible.
+        // manager stores sha and calls evalsha with same args layout as eval.
+        return this.runScriptByArgs(args);
+    }
+
+    async quit(): Promise<'OK'> { return 'OK'; }
+
+    forceExpire(key: string): void { this.store.delete(key); }
+
+    private runScript(scriptText: string, args: string[]): number | null {
+        if (scriptText.includes("INCR', counterKey") || scriptText.includes("redis.call('INCR'")) {
+            return this.runAcquire(args);
+        }
+        if (scriptText.includes('PEXPIRE') || scriptText.includes("redis.call('SET', lockKey, current")) {
+            return this.runRenew(args);
+        }
+        if (scriptText.includes("redis.call('DEL', lockKey)")) {
+            return this.runRelease(args);
+        }
+        return this.runScriptByArgs(args);
+    }
+
+    private runScriptByArgs(args: string[]): number | null {
+        // acquire: [counterKey, lockKey, podId, ttlMs]
+        // renew: [lockKey, podId, token, ttlMs]
+        // release: [lockKey, podId, token]
+        if (args.length === 4 && args[0]?.includes('counter')) return this.runAcquire(args);
+        if (args.length === 4) return this.runRenew(args);
+        if (args.length === 3) return this.runRelease(args);
+        return 0;
+    }
+
+    private runAcquire(args: string[]): number | null {
+        const [counterKey, lockKey, podId, ttlRaw] = args;
+        const ttl = Number(ttlRaw ?? '0');
+        if (this.read(lockKey!)) return 0;
+        const current = this.read(counterKey!);
         const next = (current === null ? 0 : Number.parseInt(current, 10)) + 1;
-        this.store.set(key, { value: String(next), expiresAt: null });
+        this.store.set(counterKey!, { value: String(next), expiresAt: null });
+        this.store.set(lockKey!, { value: JSON.stringify({ podId, token: next }), expiresAt: Date.now() + ttl });
         return next;
     }
 
-    async script(subcommand: string, text: string): Promise<string> {
-        this.failIfPartitioned();
-        if (subcommand.toUpperCase() !== 'LOAD') {
-            throw new Error(`Unsupported SCRIPT subcommand: ${subcommand}`);
-        }
-        const sha = hashScript(text);
-        this.scripts.set(sha, text);
-        return sha;
-    }
-
-    async eval(scriptText: string, numKeys: number, ...args: string[]): Promise<number | null> {
-        this.failIfPartitioned();
-        return this.runScript(scriptText, args.slice(0, numKeys), args.slice(numKeys));
-    }
-
-    async evalsha(sha: string, numKeys: number, ...args: string[]): Promise<number | null> {
-        this.failIfPartitioned();
-        const scriptText = this.scripts.get(sha);
-        if (scriptText === undefined) {
-            throw new Error('NOSCRIPT No matching script. Please use EVAL.');
-        }
-        return this.runScript(scriptText, args.slice(0, numKeys), args.slice(numKeys));
-    }
-
-    async quit(): Promise<'OK'> {
-        return 'OK';
-    }
-
-    forceExpire(key: string): void {
-        this.store.delete(key);
-    }
-
-    private runScript(scriptText: string, keys: string[], argv: string[]): number | null {
-        if (scriptText.includes('INCR')) {
-            const counterKey = keys[0] ?? '';
-            const lockKey = keys[1] ?? '';
-            const podId = argv[0] ?? '';
-            const ttl = Number.parseInt(argv[1] ?? '0', 10);
-            const current = this.read(counterKey);
-            const next = (current === null ? 0 : Number.parseInt(current, 10)) + 1;
-            this.store.set(counterKey, { value: String(next), expiresAt: null });
-            if (this.read(lockKey) !== null) {
-                return 0;
-            }
-            this.store.set(lockKey, { value: podId, expiresAt: Date.now() + ttl });
-            return next;
-        }
-        if (scriptText.includes('XX')) {
-            const lockKey = keys[1] ?? '';
-            const podId = argv[0] ?? '';
-            const ttl = Number.parseInt(argv[2] ?? '0', 10);
-            if (this.read(lockKey) !== podId) {
-                return 0;
-            }
-            this.store.set(lockKey, { value: podId, expiresAt: Date.now() + ttl });
+    private runRenew(args: string[]): number | null {
+        const [lockKey, podId, tokenRaw, ttlRaw] = args;
+        const cur = this.read(lockKey!);
+        if (!cur) return 0;
+        try {
+            const data = JSON.parse(cur) as { podId?: string; token?: number };
+            if (data.podId !== podId || Number(data.token) !== Number(tokenRaw)) return 0;
+            this.store.set(lockKey!, { value: cur, expiresAt: Date.now() + Number(ttlRaw ?? '0') });
             return 1;
-        }
-        if (keys.length === 1) {
-            const lockKey = keys[0] ?? '';
-            const owner = argv[0] ?? '';
-            if (this.read(lockKey) !== owner) {
-                return 0;
-            }
-            this.store.delete(lockKey);
-            return 1;
-        }
-        const counterKey = keys[0] ?? '';
-        const lockKey = keys[1] ?? '';
-        const podId = argv[0] ?? '';
-        const token = Number.parseInt(argv[1] ?? 'NaN', 10);
-        if (this.read(lockKey) !== podId) {
+        } catch {
             return 0;
         }
-        const currentToken = this.read(counterKey);
-        if (currentToken === null || Number.parseInt(currentToken, 10) !== token) {
+    }
+
+    private runRelease(args: string[]): number | null {
+        const [lockKey, podId, tokenRaw] = args;
+        const cur = this.read(lockKey!);
+        if (!cur) return 0;
+        try {
+            const data = JSON.parse(cur) as { podId?: string; token?: number };
+            if (data.podId !== podId || Number(data.token) !== Number(tokenRaw)) return 0;
+            this.store.delete(lockKey!);
+            return 1;
+        } catch {
             return 0;
         }
-        this.store.delete(lockKey);
-        return 1;
     }
 }
 
 describe.skipIf(!CHAOS_ENABLED)('chaos: leader failover', () => {
-    afterEach(() => {
-        stopHeartbeat();
-    });
-
-    it('fails over to the follower after a network partition expires the lock', async () => {
+    it('fails over after lease expiry and stale leader cannot reacquire/renew', async () => {
         const redis = new FakeRedis();
         const client = redis as unknown as RedisClient;
-        const ttlMs = 800;
+        const leaseA = await acquireGlobalLeaderLease(client as any, 'pod-a', 200);
+        expect(leaseA).not.toBeNull();
 
-        const leaderAcquired = await tryAcquireLock(client, GLOBAL_LEADER_LOCK_KEY, 'pod-leader', ttlMs);
-        expect(leaderAcquired).toBe(true);
-        const stopLeaderHeartbeat = startHeartbeat(client, GLOBAL_LEADER_LOCK_KEY, 'pod-leader', ttlMs);
-
-        const followerBlocked = await tryAcquireLock(client, GLOBAL_LEADER_LOCK_KEY, 'pod-follower', ttlMs);
-        expect(followerBlocked).toBe(false);
-        expect(await redis.get(GLOBAL_LEADER_LOCK_KEY)).toBe('pod-leader');
-
-        await sleep(ttlMs + 400);
-        expect(await redis.get(GLOBAL_LEADER_LOCK_KEY)).toBe('pod-leader');
-
-        redis.available = false;
-        await sleep(500);
+        await sleep(250);
         redis.forceExpire(GLOBAL_LEADER_LOCK_KEY);
-        redis.available = true;
-        stopLeaderHeartbeat();
 
-        const failover = await tryAcquireLock(client, GLOBAL_LEADER_LOCK_KEY, 'pod-follower', ttlMs);
-        expect(failover).toBe(true);
-        expect(await redis.get(GLOBAL_LEADER_LOCK_KEY)).toBe('pod-follower');
+        const leaseB = await acquireGlobalLeaderLease(client as any, 'pod-b', 200);
+        expect(leaseB).not.toBeNull();
+        expect(leaseB!.token).toBeGreaterThan(leaseA!.token);
 
-        const staleLeaderReacquire = await tryAcquireLock(client, GLOBAL_LEADER_LOCK_KEY, 'pod-leader', ttlMs);
-        expect(staleLeaderReacquire).toBe(false);
-        expect(await redis.get(GLOBAL_LEADER_LOCK_KEY)).toBe('pod-follower');
+        // stale leader cannot release/overwrite
+        const staleManager = new FencingTokenManager(client, { lockKey: GLOBAL_LEADER_LOCK_KEY, ttlMs: 200, counterKey: FENCING_COUNTER_KEY });
+        await staleManager.initialize();
+        expect(await staleManager.releaseLock('pod-a', leaseA!.token)).toBe(false);
+        expect(await redis.get(GLOBAL_LEADER_LOCK_KEY)).toContain('"podId":"pod-b"');
+
+        await leaseB!.release();
     });
 
-    it('issues monotonic fencing tokens and rejects stale leader operations', async () => {
+    it('does not advance fencing token on failed contention', async () => {
         const redis = new FakeRedis();
         const client = redis as unknown as RedisClient;
-        const managerA = new FencingTokenManager(client, {
-            lockKey: GLOBAL_LEADER_LOCK_KEY,
-            ttlMs: 5000,
-            counterKey: FENCING_COUNTER_KEY
-        });
-        const managerB = new FencingTokenManager(client, {
-            lockKey: GLOBAL_LEADER_LOCK_KEY,
-            ttlMs: 5000,
-            counterKey: FENCING_COUNTER_KEY
-        });
-        await managerA.initialize();
-        await managerB.initialize();
 
-        const tokenA = await managerA.acquireLockWithFencingToken('pod-a');
-        expect(typeof tokenA).toBe('number');
-        const firstToken = typeof tokenA === 'number' ? tokenA : -1;
-        expect(firstToken).toBeGreaterThan(0);
+        const leaseA = await acquireGlobalLeaderLease(client as any, 'pod-a', 5000);
+        expect(leaseA?.token).toBe(1);
 
-        const tokenBlocked = await managerB.acquireLockWithFencingToken('pod-b');
-        expect(tokenBlocked).toBeNull();
-        expect(await redis.get(FENCING_COUNTER_KEY)).toBe('2');
+        const leaseB = await acquireGlobalLeaderLease(client as any, 'pod-b', 5000);
+        expect(leaseB).toBeNull();
 
-        redis.forceExpire(GLOBAL_LEADER_LOCK_KEY);
+        // failed contender must not advance token
+        expect(await redis.get(FENCING_COUNTER_KEY)).toBe('1');
 
-        const tokenB = await managerB.acquireLockWithFencingToken('pod-b');
-        expect(typeof tokenB).toBe('number');
-        const secondToken = typeof tokenB === 'number' ? tokenB : -1;
-        expect(secondToken).toBeGreaterThan(firstToken);
-
-        expect(await managerA.verifyFencingToken(firstToken)).toBe(false);
-        expect(await managerB.verifyFencingToken(secondToken)).toBe(true);
-
-        expect(await managerA.releaseLock('pod-a', firstToken)).toBe(false);
-        expect(await redis.get(GLOBAL_LEADER_LOCK_KEY)).toBe('pod-b');
+        await leaseA!.release();
     });
 });

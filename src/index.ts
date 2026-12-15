@@ -26,7 +26,8 @@ import { SocketServer, DEFAULT_SOCKET_PATH } from './cli/socket-server.js';
 import { i18n } from './i18n/index.js';
 import { startLocaleWatcher } from './i18n/watchLocales.js';
 import { subscribeInvalidation } from './i18n/localeCache.js';
-import { acquireGlobalLock, releaseLock, startHeartbeat, stopHeartbeat, GLOBAL_LEADER_LOCK_KEY } from './gateway/leader.js';
+import { acquireGlobalLeaderLease } from './gateway/leader.js';
+import type { LeaderLease } from './gateway/fencing.js';
 import type { ApolloClient } from './types/shared.js';
 import type { CommandModule } from './types/discord.js';
 
@@ -471,19 +472,43 @@ if (RUN_MODE === 'worker') {
         await redis.connect();
         leaderRedis = redis;
 
-        const isLeader = await acquireGlobalLock(redis, config.podId);
+        let shuttingDown = false;
 
-        if (!isLeader) {
+        const startAsLeader = async (lease: LeaderLease): Promise<void> => {
+            const origCleanup = cleanup;
+            cleanup = async () => {
+                shuttingDown = true;
+                try {
+                    await lease.release();
+                } catch {
+                    // lease release best-effort during shutdown
+                }
+                await origCleanup();
+            };
+            void startGateway();
+        };
+
+        const onLeaseLost = (): void => {
+            if (shuttingDown) {
+                return;
+            }
+            logger.error('[Gateway] Leadership lease lost; demoting gateway');
+            void cleanup().finally(() => {
+                process.exit(1);
+            });
+        };
+
+        const lease = await acquireGlobalLeaderLease(redis, config.podId, 10000, onLeaseLost);
+        if (!lease) {
             logger.info('[Gateway] Another pod holds the leader lock. Standing by...');
             const pollInterval = setInterval(() => { void pollForLeadership(); }, 5000);
 
             async function pollForLeadership(): Promise<void> {
-                const canTakeOver = await acquireGlobalLock(redis, config.podId);
-                if (canTakeOver) {
+                const nextLease = await acquireGlobalLeaderLease(redis, config.podId, 10000, onLeaseLost);
+                if (nextLease) {
                     clearInterval(pollInterval);
                     logger.info('[Gateway] Taking over as leader!');
-                    void startHeartbeat(redis, GLOBAL_LEADER_LOCK_KEY, config.podId);
-                    void startGateway();
+                    await startAsLeader(nextLease);
                 }
             }
 
@@ -491,15 +516,7 @@ if (RUN_MODE === 'worker') {
             process.on('SIGINT', () => { clearInterval(pollInterval); });
         } else {
             logger.info('[Gateway] Elected as leader!');
-            void startHeartbeat(redis, GLOBAL_LEADER_LOCK_KEY, config.podId);
-            void startGateway();
-
-            const origCleanup = cleanup;
-            cleanup = async () => {
-                stopHeartbeat();
-                await releaseLock(redis, GLOBAL_LEADER_LOCK_KEY, config.podId);
-                await origCleanup();
-            };
+            await startAsLeader(lease);
         }
     } else {
         void startGateway();

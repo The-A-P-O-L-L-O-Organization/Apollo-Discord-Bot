@@ -1,6 +1,3 @@
-// Fencing Tokens for Gateway Leader Election
-// Uses atomic Lua scripts for lock acquisition with monotonically increasing fencing tokens
-
 import type { RedisClient } from '../utils/redisCluster.js';
 import { createLogger } from '../utils/logger.js';
 
@@ -12,78 +9,78 @@ local lockKey = KEYS[2]
 local podId = ARGV[1]
 local ttlMs = tonumber(ARGV[2])
 
--- Increment the fencing token counter
-local token = redis.call('INCR', counterKey)
-
--- Try to acquire the lock with the new token
-local result = redis.call('SET', lockKey, podId, 'PX', ttlMs, 'NX')
-
-if result then
-    -- Lock acquired, return the fencing token
-    return token
-else
-    -- Lock not acquired, decrement counter (optional, but keeps counter accurate)
-    -- Actually, we should NOT decrement - the token was consumed
-    -- Return 0 to indicate failure
-    return 0
+local current = redis.call('GET', lockKey)
+if current then
+  return 0
 end
+
+local token = redis.call('INCR', counterKey)
+local value = cjson.encode({ podId = podId, token = token })
+redis.call('SET', lockKey, value, 'PX', ttlMs)
+return token
 `;
 
 const RELEASE_LOCK_SCRIPT = `
-local counterKey = KEYS[1]
-local lockKey = KEYS[2]
+local lockKey = KEYS[1]
 local podId = ARGV[1]
-local token = ARGV[2]
+local token = tonumber(ARGV[2])
 
--- Get current lock holder
-local currentHolder = redis.call('GET', lockKey)
-
-if currentHolder == podId then
-    -- Verify token matches current counter value
-    local currentToken = redis.call('GET', counterKey)
-    if currentToken and tonumber(currentToken) == tonumber(token) then
-        -- Token matches, delete the lock
-        local deleted = redis.call('DEL', lockKey)
-        return deleted
-    else
-        -- Token doesn't match (stale token)
-        return 0
-    end
-else
-    -- Lock held by another pod or doesn't exist
-    return 0
+local current = redis.call('GET', lockKey)
+if not current then
+  return 0
 end
+
+local ok, data = pcall(cjson.decode, current)
+if not ok or type(data) ~= 'table' then
+  return 0
+end
+
+if data.podId == podId and tonumber(data.token) == token then
+  return redis.call('DEL', lockKey)
+end
+
+return 0
 `;
 
 const HEARTBEAT_SCRIPT = `
-local counterKey = KEYS[1]
-local lockKey = KEYS[2]
+local lockKey = KEYS[1]
 local podId = ARGV[1]
-local token = ARGV[2]
+local token = tonumber(ARGV[2])
 local ttlMs = tonumber(ARGV[3])
 
--- Get current lock holder
-local currentHolder = redis.call('GET', lockKey)
-
-if currentHolder == podId then
-    -- Renew the lock with XX (only if exists)
-    local result = redis.call('SET', lockKey, podId, 'PX', ttlMs, 'XX')
-    if result then
-        return 1
-    else
-        -- Lock expired between GET and SET
-        return 0
-    end
-else
-    -- Lock held by another pod or doesn't exist
-    return 0
+local current = redis.call('GET', lockKey)
+if not current then
+  return 0
 end
+
+local ok, data = pcall(cjson.decode, current)
+if not ok or type(data) ~= 'table' then
+  return 0
+end
+
+if data.podId == podId and tonumber(data.token) == token then
+  redis.call('SET', lockKey, current, 'PX', ttlMs)
+  return 1
+end
+
+return 0
 `;
 
 export interface FencingTokenOptions {
     lockKey: string;
     ttlMs: number;
     counterKey: string;
+}
+
+export interface LeaderLease {
+    podId: string;
+    token: number;
+    lockKey: string;
+    ttlMs: number;
+    acquiredAt: number;
+    stopHeartbeat: () => void;
+    release: () => Promise<boolean>;
+    isLost: () => boolean;
 }
 
 export class FencingTokenManager {
@@ -96,6 +93,8 @@ export class FencingTokenManager {
     private heartbeatSha: string | null = null;
     private closed = false;
     private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+    private lost = false;
+    private onLost?: () => void;
 
     constructor(redis: RedisClient, options: FencingTokenOptions) {
         this.redis = redis;
@@ -116,28 +115,9 @@ export class FencingTokenManager {
         }
 
         try {
-            let result: number;
-
-            if (this.acquireSha) {
-                result = await this.redis.evalsha(
-                    this.acquireSha,
-                    2,
-                    this.counterKey,
-                    this.lockKey,
-                    podId,
-                    this.ttlMs.toString()
-                ) as number;
-            } else {
-                result = await this.redis.eval(
-                    ACQUIRE_LOCK_SCRIPT,
-                    2,
-                    this.counterKey,
-                    this.lockKey,
-                    podId,
-                    this.ttlMs.toString()
-                ) as number;
-            }
-
+            const result = this.acquireSha
+                ? await this.redis.evalsha(this.acquireSha, 2, this.counterKey, this.lockKey, podId, this.ttlMs.toString()) as number
+                : await this.redis.eval(ACQUIRE_LOCK_SCRIPT, 2, this.counterKey, this.lockKey, podId, this.ttlMs.toString()) as number;
             return result === 0 ? null : result;
         } catch (error) {
             if (error instanceof Error && error.message.includes('NOSCRIPT')) {
@@ -152,16 +132,15 @@ export class FencingTokenManager {
         if (this.closed) {
             throw new Error('FencingTokenManager is closed');
         }
-
+        const raw = await this.redis.get(this.lockKey);
+        if (!raw) {
+            return false;
+        }
         try {
-            const currentToken = await this.redis.get(this.counterKey);
-            if (currentToken === null) {
-                return false;
-            }
-            const current = parseInt(currentToken, 10);
-            return token === current;
-        } catch (error) {
-            throw error;
+            const parsed = JSON.parse(raw) as { token?: unknown };
+            return Number(parsed.token) === token;
+        } catch {
+            return false;
         }
     }
 
@@ -171,28 +150,9 @@ export class FencingTokenManager {
         }
 
         try {
-            let result: number;
-
-            if (this.releaseSha) {
-                result = await this.redis.evalsha(
-                    this.releaseSha,
-                    2,
-                    this.counterKey,
-                    this.lockKey,
-                    podId,
-                    token.toString()
-                ) as number;
-            } else {
-                result = await this.redis.eval(
-                    RELEASE_LOCK_SCRIPT,
-                    2,
-                    this.counterKey,
-                    this.lockKey,
-                    podId,
-                    token.toString()
-                ) as number;
-            }
-
+            const result = this.releaseSha
+                ? await this.redis.evalsha(this.releaseSha, 1, this.lockKey, podId, token.toString()) as number
+                : await this.redis.eval(RELEASE_LOCK_SCRIPT, 1, this.lockKey, podId, token.toString()) as number;
             return result === 1;
         } catch (error) {
             if (error instanceof Error && error.message.includes('NOSCRIPT')) {
@@ -203,51 +163,36 @@ export class FencingTokenManager {
         }
     }
 
-    async startHeartbeat(podId: string, token: number): Promise<() => void> {
+    async startHeartbeat(podId: string, token: number, onLost?: () => void): Promise<() => void> {
         if (this.closed) {
             throw new Error('FencingTokenManager is closed');
         }
+        this.onLost = onLost;
+        this.lost = false;
 
         const refresh = async (): Promise<void> => {
+            if (this.closed || this.lost) {
+                return;
+            }
             try {
-                let result: number;
-
-                if (this.heartbeatSha) {
-                    result = await this.redis.evalsha(
-                        this.heartbeatSha,
-                        2,
-                        this.counterKey,
-                        this.lockKey,
-                        podId,
-                        token.toString(),
-                        this.ttlMs.toString()
-                    ) as number;
-                } else {
-                    result = await this.redis.eval(
-                        HEARTBEAT_SCRIPT,
-                        2,
-                        this.counterKey,
-                        this.lockKey,
-                        podId,
-                        token.toString(),
-                        this.ttlMs.toString()
-                    ) as number;
-                }
-
+                const result = this.heartbeatSha
+                    ? await this.redis.evalsha(this.heartbeatSha, 1, this.lockKey, podId, token.toString(), this.ttlMs.toString()) as number
+                    : await this.redis.eval(HEARTBEAT_SCRIPT, 1, this.lockKey, podId, token.toString(), this.ttlMs.toString()) as number;
                 if (result === 0) {
-                    // Lock lost - could emit event or throw
-                    // For now, we just stop the heartbeat
+                    this.lost = true;
                     this.stopHeartbeat();
+                    this.onLost?.();
                 }
             } catch (err) {
-                // Log error but don't crash - heartbeat will retry
                 logger.error({ err: err as Error }, '[Fencing] Heartbeat failed');
             }
         };
 
         this.heartbeatTimer = setInterval(() => { void refresh(); }, this.ttlMs / 3);
+        if (this.heartbeatTimer.unref) {
+            this.heartbeatTimer.unref();
+        }
 
-        // Initial heartbeat
         await refresh();
 
         return () => {
@@ -266,13 +211,49 @@ export class FencingTokenManager {
         if (!this.closed) {
             this.closed = true;
             this.stopHeartbeat();
-            await this.redis.quit();
         }
     }
 
     isClosed(): boolean {
         return this.closed;
     }
+
+    isLost(): boolean {
+        return this.lost;
+    }
+}
+
+export async function acquireLeaderLease(
+    redis: RedisClient,
+    options: { podId: string; lockKey: string; ttlMs: number; counterKey: string; onLost?: () => void }
+): Promise<LeaderLease | null> {
+    const manager = new FencingTokenManager(redis, {
+        lockKey: options.lockKey,
+        ttlMs: options.ttlMs,
+        counterKey: options.counterKey
+    });
+    await manager.initialize();
+    const token = await manager.acquireLockWithFencingToken(options.podId);
+    if (token === null) {
+        await manager.close();
+        return null;
+    }
+    const stop = await manager.startHeartbeat(options.podId, token, options.onLost);
+    return {
+        podId: options.podId,
+        token,
+        lockKey: options.lockKey,
+        ttlMs: options.ttlMs,
+        acquiredAt: Date.now(),
+        stopHeartbeat: stop,
+        release: async () => {
+            stop();
+            const released = await manager.releaseLock(options.podId, token);
+            await manager.close();
+            return released;
+        },
+        isLost: () => manager.isLost()
+    };
 }
 
 export default FencingTokenManager;
