@@ -17,6 +17,9 @@ describe('WorkerHost installed plugin reverification', () => {
     });
 
     it('rejects tampered installed plugin before start (load/restart chokepoint)', async () => {
+        process.env['NODE_ENV'] = 'test';
+        process.env['APOLLO_WORKER_SANDBOX'] = 'process';
+        process.env['ALLOW_UNSAFE_WORKER_SANDBOX'] = '1';
         mkdirSync(pluginDir, { recursive: true });
         const js = 'export default class {}';
         const json = JSON.stringify({ id: pluginId, capabilities: ['api:sendMessage'], entry: 'plugin.js' });
@@ -53,5 +56,7 @@ describe('WorkerHost installed plugin reverification', () => {
             manifest: { id: pluginId, capabilities: ['api:sendMessage'] }
         })).rejects.toThrow(/integrity verification failed/);
         expect(fork).not.toHaveBeenCalled();
+        delete process.env['APOLLO_WORKER_SANDBOX'];
+        delete process.env['ALLOW_UNSAFE_WORKER_SANDBOX'];
     });
 });

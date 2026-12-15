@@ -175,7 +175,7 @@ flowchart LR
 | Threat | STRIDE | Likelihood | Impact | Existing Mitigation | Residual Risk |
 |--------|--------|------------|--------|---------------------|---------------|
 | Plugin escapes sandbox | Elevation of Privilege | Medium | Critical | Child process isolation; capability allowlist in manifest; no direct Discord client access (phase5, phase2) | Low |
-| Malicious plugin steals secrets | Information Disclosure | Medium | Critical | Secrets NOT passed to worker child; host-side secret unset after spawn (audit finding 2 fix); only capabilities granted (phase5) | Low |
+| Malicious plugin steals secrets | Information Disclosure | Medium | Critical | Infrastructure secrets (Discord/DB/Redis/queue/capability secrets) are not passed to worker child env; host-authoritative RPC dispatch enforces granted capabilities and payload schemas; sandbox backend is fail-closed unless explicitly configured for local development (Phase 2) | Low |
 | Plugin installs unverified code | Tampering | Medium | High | `plugin-manifest.json` with pinned hashes; `pnpm manifest` verification; `ALLOW_UNVERIFIED_PLUGINS=1` dev-only (SECURITY.md §14) | Low |
 | Sigstore bypass (supply chain) | Tampering | Low | Critical | `verifySignature: true` enforced in installPlugin; VITEST/test- keyid bypass REMOVED (audit finding 6 fix) | Low |
 | Plugin DoS via resource exhaustion | Denial of Service | Medium | High | Worker `--max-old-space-size`; cgroup PID/memory limits; execArgv restrictions (phase5) | Medium |

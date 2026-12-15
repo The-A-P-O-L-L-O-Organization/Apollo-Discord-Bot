@@ -1,9 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { writeInstallRecord } from '../../src/core/pluginInstallRecord.js';
 import { runChild } from '../../src/core/worker/workerChild.js';
 import type { PluginInstance } from '../../src/core/worker/workerChild.js';
 import { createRequest, createResponse, isRequest } from '../../src/core/worker/rpc.js';
 import type { RPCMessage } from '../../src/core/worker/rpc.js';
-import { signCapabilities } from '../../src/core/worker/capabilitySignature.js';
 import { WorkerHost } from '../../src/core/worker/workerHost.js';
 import type { WorkerHostOptions } from '../../src/core/worker/workerHost.js';
 import { WorkerPluginProxy } from '../../src/core/WorkerPluginProxy.js';
@@ -18,12 +22,13 @@ type RunChildOptions = Parameters<typeof runChild>[0];
 
 const TEST_SECRET = 'worker-lifecycle-test-secret';
 const PLUGIN_ID = 'lifecycle';
+const PLUGIN_DIR = join(process.cwd(), 'data', 'plugins', 'lifecycle');
 
 function signedEnv(pluginId: string): Record<string, string> {
     return {
         PLUGIN_ID: pluginId,
-        PLUGIN_CAPABILITY_SECRET: TEST_SECRET,
-        PLUGIN_CAPABILITIES: JSON.stringify(signCapabilities(pluginId, [], TEST_SECRET))
+        
+        PLUGIN_CAPABILITIES: JSON.stringify([])
     };
 }
 
@@ -102,6 +107,10 @@ describe('worker lifecycle handshakes', () => {
     };
 
     beforeEach(() => {
+        mkdirSync(PLUGIN_DIR, { recursive: true });
+        process.env['NODE_ENV'] = 'test';
+        process.env['APOLLO_WORKER_SANDBOX'] = 'process';
+        process.env['ALLOW_UNSAFE_WORKER_SANDBOX'] = '1';
         processLike = {
             send: vi.fn(),
             on: vi.fn()
@@ -110,11 +119,14 @@ describe('worker lifecycle handshakes', () => {
 
     afterEach(() => {
         delete process.env['PLUGIN_LIFECYCLE-PLUGIN_CAPABILITIES'];
+        delete process.env['APOLLO_WORKER_SANDBOX'];
+        delete process.env['ALLOW_UNSAFE_WORKER_SANDBOX'];
+        rmSync(PLUGIN_DIR, { recursive: true, force: true });
     });
 
     it('emits lifecycle:ready immediately after capability verification', async () => {
         await runChild({
-            pluginDir: '/tmp/fake-lifecycle-plugin',
+            pluginDir: PLUGIN_DIR,
             env: signedEnv(PLUGIN_ID),
             processLike: processLike as unknown as RunChildOptions['processLike'],
             loader: lifecycleLoader([])
@@ -127,7 +139,7 @@ describe('worker lifecycle handshakes', () => {
     it('executes startup in order: load then enable', async () => {
         const calls: string[] = [];
         const child = await runChild({
-            pluginDir: '/tmp/fake-lifecycle-plugin',
+            pluginDir: PLUGIN_DIR,
             env: signedEnv(PLUGIN_ID),
             processLike: processLike as unknown as RunChildOptions['processLike'],
             loader: lifecycleLoader(calls)
@@ -151,7 +163,7 @@ describe('worker lifecycle handshakes', () => {
     it('executes shutdown in order: disable then unload', async () => {
         const calls: string[] = [];
         const child = await runChild({
-            pluginDir: '/tmp/fake-lifecycle-plugin',
+            pluginDir: PLUGIN_DIR,
             env: signedEnv(PLUGIN_ID),
             processLike: processLike as unknown as RunChildOptions['processLike'],
             loader: lifecycleLoader(calls)
@@ -171,7 +183,7 @@ describe('worker lifecycle handshakes', () => {
 
     it('reports lifecycle errors without crashing the child', async () => {
         const child = await runChild({
-            pluginDir: '/tmp/fake-lifecycle-plugin',
+            pluginDir: PLUGIN_DIR,
             env: signedEnv(PLUGIN_ID),
             processLike: processLike as unknown as RunChildOptions['processLike'],
             loader: (async () => ({
@@ -191,6 +203,15 @@ describe('worker lifecycle handshakes', () => {
     });
 
     it('tracks the spawn to ready handshake in WorkerHost', async () => {
+        const baseDir = join(process.cwd(), 'data', 'plugins');
+        const pluginDir = join(baseDir, 'ready-plugin');
+        mkdirSync(pluginDir, { recursive: true });
+        const js = 'export default class {}';
+        const json = JSON.stringify({ id: 'ready-plugin', capabilities: [], entry: 'plugin.js' });
+        writeFileSync(join(pluginDir, 'plugin.js'), js);
+        writeFileSync(join(pluginDir, 'plugin.json'), json);
+        const hash = (content: string) => createHash('sha256').update(content).digest('hex');
+        writeInstallRecord(baseDir, { pluginId: 'ready-plugin', version: '1.0.0', sourceUrl: 'file:///tmp/r.zip', installedAt: new Date().toISOString(), archiveSha256: null, manifestSha256: 't', signer: null, keyId: null, files: { 'plugin.js': hash(js), 'plugin.json': hash(json) }, entry: 'plugin.js', capabilities: [] });
         const fork = vi.fn().mockReturnValue({
             send: vi.fn(),
             on: vi.fn(),
@@ -203,7 +224,7 @@ describe('worker lifecycle handshakes', () => {
 
         await host.startPlugin({
             pluginId: 'ready-plugin',
-            dir: '/data/plugins/ready-plugin',
+            dir: pluginDir,
             capabilities: [],
             manifest: { id: 'ready-plugin', capabilities: [] }
         });
@@ -221,6 +242,8 @@ describe('worker lifecycle handshakes', () => {
 
         host.terminateWorker('ready-plugin');
         expect(host.isWorkerReady('ready-plugin')).toBe(false);
+        rmSync(pluginDir, { recursive: true, force: true });
+        rmSync(join(baseDir, '.install-records'), { recursive: true, force: true });
     });
 
     it('sends disable then unload before terminating a worker plugin', async () => {
@@ -255,6 +278,15 @@ describe('worker lifecycle handshakes', () => {
     });
 
     it('runs load, describe and enable in order on install', async () => {
+        const baseDir = join(process.cwd(), 'data', 'plugins');
+        const pluginDir = join(baseDir, 'lifecycle-flow');
+        mkdirSync(pluginDir, { recursive: true });
+        const js = 'export default class {}';
+        const json = JSON.stringify({ id: 'lifecycle-flow', capabilities: [], entry: 'plugin.js' });
+        writeFileSync(join(pluginDir, 'plugin.js'), js);
+        writeFileSync(join(pluginDir, 'plugin.json'), json);
+        const hash = (content: string) => createHash('sha256').update(content).digest('hex');
+        writeInstallRecord(baseDir, { pluginId: 'lifecycle-flow', version: '1.0.0', sourceUrl: 'file:///tmp/r.zip', installedAt: new Date().toISOString(), archiveSha256: null, manifestSha256: 't', signer: null, keyId: null, files: { 'plugin.js': hash(js), 'plugin.json': hash(json) }, entry: 'plugin.js', capabilities: [] });
         const client = { commands: new Map(), config: { plugins: { enabled: [], directory: './src/plugins' }, discord: { clientId: '' } }, on: vi.fn(), once: vi.fn(), removeListener: vi.fn(), rest: { put: vi.fn() } } as unknown as PluginClient & ManagerClient;
         const bus = new EventBus();
         const manager = new PluginManager(client, bus);
@@ -293,7 +325,7 @@ describe('worker lifecycle handshakes', () => {
         };
         manager.workerHost = hostMock as unknown as PluginManager['workerHost'];
 
-        const pending = manager.loadInstalledPlugin('lifecycle-flow', '/data/plugins/lifecycle-flow', { id: 'lifecycle-flow', name: 'lifecycle-flow', capabilities: [] });
+        const pending = manager.loadInstalledPlugin('lifecycle-flow', pluginDir, { id: 'lifecycle-flow', name: 'lifecycle-flow', capabilities: [] });
         await new Promise((r) => setTimeout(r, 10));
         for (const handler of [...(messageHandlers.get('workerMessage') ?? [])]) {
             handler({ type: 'lifecycle:ready', pluginId: 'lifecycle-flow' });
@@ -305,5 +337,7 @@ describe('worker lifecycle handshakes', () => {
         expect(methods.indexOf('lifecycle:describe')).toBeLessThan(methods.indexOf('lifecycle:enable'));
         expect(manager.isEnabled('lifecycle-flow')).toBe(true);
         expect(manager.listPlugins().find((p) => p.id === 'lifecycle-flow')?.loaded).toBe(true);
+        rmSync(pluginDir, { recursive: true, force: true });
+        rmSync(join(baseDir, '.install-records'), { recursive: true, force: true });
     });
 });

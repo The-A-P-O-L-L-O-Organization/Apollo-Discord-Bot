@@ -2,7 +2,6 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRequest, createResponse, isRequest, isResponse, isOversize, type RPCMessage } from './rpc.js';
 import { logger } from '../../utils/logger.js';
-import { verifyCapabilities, type SignedCapabilities } from './capabilitySignature.js';
 import { assertValidPluginId, assertContainedPath } from '../pluginIdentity.js';
 import path from 'node:path';
 
@@ -38,6 +37,8 @@ export interface WorkerTranslationRequest {
     count?: number;
 }
 
+const HOST_CALL_TIMEOUT_MS = 10_000;
+
 export async function requestWorkerTranslation(
     host: Pick<ChildHost, 'call'>,
     request: WorkerTranslationRequest
@@ -54,6 +55,24 @@ export async function requestWorkerTranslation(
         return text;
     }
     return request.key;
+}
+
+function parseGrantedCapabilities(raw: string | undefined): string[] {
+    if (!raw) {
+        return [];
+    }
+    try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+            return parsed.filter((value): value is string => typeof value === 'string');
+        }
+        if (parsed && typeof parsed === 'object' && Array.isArray((parsed as { capabilities?: unknown }).capabilities)) {
+            return ((parsed as { capabilities: unknown[] }).capabilities).filter((value): value is string => typeof value === 'string');
+        }
+    } catch {
+        return [];
+    }
+    return [];
 }
 
 export async function runChild({ pluginDir, env, processLike = process as unknown as ProcessLike, loader }: {
@@ -76,27 +95,8 @@ export async function runChild({ pluginDir, env, processLike = process as unknow
     if (!contained) {
         throw new Error(`Plugin directory escapes allowed roots: ${resolvedPluginDir}`);
     }
-    const capabilitySecret = env['PLUGIN_CAPABILITY_SECRET'] ?? env['QUEUE_HMAC_SECRET'] ?? '';
-    if (!capabilitySecret) {
-        logger.error({ pluginId }, 'PLUGIN_CAPABILITY_SECRET not provided; refusing to start');
-        throw new Error('PLUGIN_CAPABILITY_SECRET not provided; refusing to start');
-    }
 
-    let granted: string[];
-    try {
-        const rawCapabilities: unknown = JSON.parse(env['PLUGIN_CAPABILITIES'] ?? '{}');
-        if (rawCapabilities === null || typeof rawCapabilities !== 'object') {
-            throw new Error('Invalid signed capabilities format');
-        }
-        const verified = verifyCapabilities(rawCapabilities as SignedCapabilities, capabilitySecret);
-        if (verified.pluginId !== env['PLUGIN_ID']) {
-            throw new Error('Plugin ID mismatch in capability signature');
-        }
-        granted = verified.capabilities;
-    } catch (err) {
-        logger.error({ pluginId, err }, 'Failed to verify capabilities; refusing to start');
-        throw new Error(`Invalid capability signature: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    const granted = parseGrantedCapabilities(env['PLUGIN_CAPABILITIES']);
 
     const entryPath = join(resolvedPluginDir, 'plugin.js');
     assertContainedPath(resolvedPluginDir, entryPath);
@@ -112,21 +112,31 @@ export async function runChild({ pluginDir, env, processLike = process as unknow
         throw new Error(`Plugin runtime id mismatch: ${runtimeId} !== ${pluginId}`);
     }
 
-    const pending = new Map<string, (result: { ok: boolean; error?: string; [key: string]: unknown }) => void>();
+    const pending = new Map<string, { resolve: (result: { ok: boolean; error?: string; [key: string]: unknown }) => void; timer: NodeJS.Timeout }>();
 
     const host: ChildHost = {
         allowedCapabilities: new Set<string>(granted),
         async call(capability: string, payload: unknown) {
-            if (!this.allowedCapabilities.has(capability)) {
-                return { ok: false, error: `Capability '${capability}' is not granted.` };
-            }
             const request = createRequest(pluginId, capability, payload);
             if (isOversize(request)) {
                 return { ok: false, error: 'Payload exceeds RPC size limit.' };
             }
             return new Promise((resolve) => {
-                pending.set(request.correlationId, resolve);
-                processLike.send(request);
+                const timer = setTimeout(() => {
+                    pending.delete(request.correlationId);
+                    resolve({ ok: false, error: `Host call timed out: ${capability}` });
+                }, HOST_CALL_TIMEOUT_MS);
+                if (typeof timer.unref === 'function') {
+                    timer.unref();
+                }
+                pending.set(request.correlationId, { resolve, timer });
+                try {
+                    processLike.send(request);
+                } catch (err) {
+                    clearTimeout(timer);
+                    pending.delete(request.correlationId);
+                    resolve({ ok: false, error: err instanceof Error ? err.message : String(err) });
+                }
             });
         }
     };
@@ -145,10 +155,11 @@ export async function runChild({ pluginDir, env, processLike = process as unknow
                 return;
             }
             if (isResponse(msg)) {
-                const resolve = pending.get(msg.correlationId);
-                if (resolve) {
+                const entry = pending.get(msg.correlationId);
+                if (entry) {
+                    clearTimeout(entry.timer);
                     pending.delete(msg.correlationId);
-                    resolve(msg.result as { ok: boolean; error?: string; [key: string]: unknown });
+                    entry.resolve(msg.result as { ok: boolean; error?: string; [key: string]: unknown });
                 }
                 return;
             }

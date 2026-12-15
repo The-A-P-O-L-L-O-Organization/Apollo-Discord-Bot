@@ -15,6 +15,9 @@ describe('WorkerHost', () => {
     const baseDir = join(process.cwd(), 'data', 'plugins');
 
     beforeEach(() => {
+        process.env['NODE_ENV'] = 'test';
+        process.env['APOLLO_WORKER_SANDBOX'] = 'process';
+        process.env['ALLOW_UNSAFE_WORKER_SANDBOX'] = '1';
         pluginDir = join(baseDir, pluginId);
         mkdirSync(pluginDir, { recursive: true });
         const pluginJs = 'export default class {}';
@@ -55,6 +58,8 @@ describe('WorkerHost', () => {
     afterEach(() => {
         rmSync(pluginDir, { recursive: true, force: true });
         rmSync(join(baseDir, '.install-records'), { recursive: true, force: true });
+        delete process.env['APOLLO_WORKER_SANDBOX'];
+        delete process.env['ALLOW_UNSAFE_WORKER_SANDBOX'];
     });
 
     it('should spawn a worker for an installed plugin with granted capabilities', async() => {
@@ -68,7 +73,7 @@ describe('WorkerHost', () => {
         expect(fork).toHaveBeenCalledWith(expect.stringContaining('workerChild.js'), [], {
             env: expect.objectContaining({ PLUGIN_ID: 'demo', PLUGIN_DIR: pluginDir }),
             stdio: expect.anything(),
-            execArgv: ['--import=tsx']
+            execArgv: ['--import=tsx', '--max-old-space-size=128']
         });
         expect(worker).toBeTruthy();
     });
@@ -79,6 +84,8 @@ describe('WorkerHost', () => {
         process.env['REDIS_PASSWORD'] = 'redis-pass';
         process.env['DATABASE_URL'] = 'postgres://user:pass@host/db';
         process.env['ALLOW_UNVERIFIED_PLUGINS'] = '1';
+        process.env['QUEUE_HMAC_SECRET'] = 'queue-secret';
+        process.env['PLUGIN_CAPABILITY_SECRET'] = 'cap-secret';
 
         const childSend = vi.fn();
         fork.mockReturnValue({ send: childSend, on: vi.fn(), kill: vi.fn(), pid: 12345 });
@@ -96,6 +103,8 @@ describe('WorkerHost', () => {
         expect(env.REDIS_PASSWORD).toBeUndefined();
         expect(env.DATABASE_URL).toBeUndefined();
         expect(env.ALLOW_UNVERIFIED_PLUGINS).toBeUndefined();
+        expect(env.QUEUE_HMAC_SECRET).toBeUndefined();
+        expect(env.PLUGIN_CAPABILITY_SECRET).toBeUndefined();
         expect(env.PLUGIN_ID).toBe('demo');
         expect(env.PLUGIN_DIR).toBe(pluginDir);
 
@@ -104,6 +113,8 @@ describe('WorkerHost', () => {
         delete process.env['REDIS_PASSWORD'];
         delete process.env['DATABASE_URL'];
         delete process.env['ALLOW_UNVERIFIED_PLUGINS'];
+        delete process.env['QUEUE_HMAC_SECRET'];
+        delete process.env['PLUGIN_CAPABILITY_SECRET'];
     });
 
     it('should set resource limits on the forked process', async() => {
@@ -127,6 +138,18 @@ describe('WorkerHost', () => {
             ['api:sendMessage', 'api:setOwnConfig']
         );
         expect(granted).toEqual(['api:sendMessage']);
+    });
+
+    it('fails closed when no sandbox backend is configured', async() => {
+        delete process.env['APOLLO_WORKER_SANDBOX'];
+        delete process.env['ALLOW_UNSAFE_WORKER_SANDBOX'];
+        await expect(host.startPlugin({
+            pluginId,
+            dir: pluginDir,
+            capabilities: ['api:sendMessage'],
+            manifest: { id: 'demo', capabilities: ['api:sendMessage'] }
+        })).rejects.toThrow(/sandbox unavailable|sandbox backend/i);
+        expect(fork).not.toHaveBeenCalled();
     });
 
     it('should disable a plugin after N consecutive crashes', async() => {
@@ -177,5 +200,72 @@ describe('WorkerHost', () => {
 
     it('should return false when sending to a non-existent worker', () => {
         expect(host.send('nonexistent', {} as unknown as RPCMessage)).toBe(false);
+    });
+
+    it('denies unauthorized host RPC calls from worker', async() => {
+        const handlers: Record<string, (...args: unknown[]) => void> = {};
+        const childSend = vi.fn();
+        fork.mockReturnValue({
+            send: childSend,
+            on: vi.fn((event: string, cb: (...args: unknown[]) => void) => { handlers[event] = cb; }),
+            kill: vi.fn(),
+            pid: 12345
+        });
+        host.setHostCallDeps({
+            sendMessage: vi.fn(async () => ({ id: '1' })),
+            getOwnConfig: vi.fn(async () => ({})),
+            setOwnConfig: vi.fn(async () => ({})),
+            commandReply: vi.fn(async () => ({ id: '1' })),
+            i18n: vi.fn(async () => 'ok')
+        });
+
+        await host.startPlugin({
+            pluginId,
+            dir: pluginDir,
+            capabilities: [],
+            manifest: { id: 'demo', capabilities: [] }
+        });
+
+        handlers['message']?.({ kind: 'request', pluginId: 'demo', method: 'api:sendMessage', payload: { channelId: '123', content: 'hi' }, correlationId: 'c-denied' });
+        await new Promise(r => setTimeout(r, 10));
+
+        const response = childSend.mock.calls.map(c => c[0]).find((m: any) => m?.kind === 'response' && m?.correlationId === 'c-denied');
+        expect(response.result.ok).toBe(false);
+        expect(String(response.result.error)).toMatch(/not granted|denied/i);
+    });
+
+    it('rejects malformed/unknown host RPC calls', async() => {
+        const handlers: Record<string, (...args: unknown[]) => void> = {};
+        const childSend = vi.fn();
+        fork.mockReturnValue({
+            send: childSend,
+            on: vi.fn((event: string, cb: (...args: unknown[]) => void) => { handlers[event] = cb; }),
+            kill: vi.fn(),
+            pid: 12345
+        });
+        host.setHostCallDeps({
+            sendMessage: vi.fn(async () => ({ id: '1' })),
+            getOwnConfig: vi.fn(async () => ({})),
+            setOwnConfig: vi.fn(async () => ({})),
+            commandReply: vi.fn(async () => ({ id: '1' })),
+            i18n: vi.fn(async () => 'ok')
+        });
+
+        await host.startPlugin({
+            pluginId,
+            dir: pluginDir,
+            capabilities: ['api:sendMessage'],
+            manifest: { id: 'demo', capabilities: ['api:sendMessage'] }
+        });
+
+        handlers['message']?.({ kind: 'request', pluginId: 'demo', method: 'api:unknown', payload: {}, correlationId: 'c-unknown' });
+        handlers['message']?.({ kind: 'request', pluginId: 'demo', method: 'api:sendMessage', payload: { bad: true }, correlationId: 'c-malformed' });
+        await new Promise(r => setTimeout(r, 10));
+
+        const responses = childSend.mock.calls.map(c => c[0]).filter((m: any) => m?.kind === 'response');
+        const unknown = responses.find((m: any) => m.correlationId === 'c-unknown');
+        const malformed = responses.find((m: any) => m.correlationId === 'c-malformed');
+        expect(unknown.result.ok).toBe(false);
+        expect(malformed.result.ok).toBe(false);
     });
 });

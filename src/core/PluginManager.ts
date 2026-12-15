@@ -18,6 +18,8 @@ import { WorkerPluginProxy } from './WorkerPluginProxy.js';
 import { sortByDependencies, enablePluginsParallel } from './PluginDependencyResolver.js';
 import { CommandSync } from './CommandSync.js';
 import { BuiltinPluginLoader } from './BuiltinPluginLoader.js';
+import { getData, setData } from '../utils/db.js';
+import i18next from 'i18next';
 
 const ALL_PLUGIN_CAPABILITIES = [
     'events:ready',
@@ -90,6 +92,48 @@ export default class PluginManager {
         this._enabler = new PluginEnabler({ workerHost: this.workerHost as unknown as { startPlugin: (opts: { pluginId: string; dir: string; capabilities: string[]; manifest: unknown }) => Promise<{ child: unknown; granted: string[]; manifest: unknown }>; terminateWorker: (id: string) => boolean; isDisabled: (id: string) => boolean }, eventBus: this.bus, commandSync: this._commandSync });
         this._disabler = new PluginDisabler({ workerHost: this.workerHost, eventBus: this.bus });
         this._reloader = new PluginReloader({ loader: this._loader, disabler: this._disabler, enabler: this._enabler });
+        this.workerHost.setHostCallDeps({
+            sendMessage: async ({ channelId, content, embeds, replyToMessageId }) => {
+                const channel = await this.client.channels.fetch(channelId);
+                if (!channel || !('send' in channel) || typeof (channel as { send?: unknown }).send !== 'function') {
+                    throw new Error('Channel not sendable');
+                }
+                const payload: Record<string, unknown> = {};
+                if (typeof content === 'string') payload['content'] = content;
+                if (Array.isArray(embeds)) payload['embeds'] = embeds;
+                if (typeof replyToMessageId === 'string') payload['reply'] = { messageReference: replyToMessageId };
+                const sent = await (channel as { send: (p: Record<string, unknown>) => Promise<{ id: string; channelId: string }> }).send(payload);
+                return { id: sent.id, channelId: sent.channelId };
+            },
+            getOwnConfig: async (pluginId: string) => {
+                const store = await getData('plugin_runtime_config');
+                const all = (store && typeof store === 'object') ? (store as Record<string, unknown>) : {};
+                const value = all[pluginId];
+                return (value && typeof value === 'object' && !Array.isArray(value)) ? value as Record<string, unknown> : {};
+            },
+            setOwnConfig: async (pluginId: string, pluginConfig: Record<string, unknown>) => {
+                const store = await getData('plugin_runtime_config');
+                const all = (store && typeof store === 'object') ? { ...(store as Record<string, unknown>) } : {};
+                all[pluginId] = pluginConfig;
+                await setData('plugin_runtime_config', all);
+                return pluginConfig;
+            },
+            commandReply: async ({ channelId, content }) => {
+                if (!channelId || typeof content !== 'string') {
+                    throw new Error('commandReply requires channelId and content');
+                }
+                const channel = await this.client.channels.fetch(channelId);
+                if (!channel || !('send' in channel) || typeof (channel as { send?: unknown }).send !== 'function') {
+                    throw new Error('Channel not sendable');
+                }
+                const sent = await (channel as { send: (p: Record<string, unknown>) => Promise<{ id: string; channelId: string }> }).send({ content });
+                return { id: sent.id, channelId: sent.channelId };
+            },
+            i18n: async ({ key, locale, ns, vars, count }) => {
+                const fixed = i18next.getFixedT(locale ?? 'en-US', ns ?? 'common');
+                return fixed(key, { ...(vars ?? {}), ...(typeof count === 'number' ? { count } : {}) });
+            }
+        });
     }
 
     async loadAll(config: ApolloConfig): Promise<void> {
@@ -378,8 +422,11 @@ export default class PluginManager {
             pluginId,
             dir,
             capabilities: ALL_PLUGIN_CAPABILITIES,
-            manifest
+            manifest: manifest as unknown as { id?: string; resourceLimits?: { memoryMB?: number; cpuPercent?: number }; capabilities?: string[]; [key: string]: unknown }
         });
+        if (!worker) {
+            throw new Error(`Worker was not started for plugin ${pluginId}`);
+        }
         await this.waitForWorkerReady(pluginId);
         const proxy = new WorkerPluginProxy(pluginId, this.workerHost, { dir });
         proxy.setDirectory(dir);

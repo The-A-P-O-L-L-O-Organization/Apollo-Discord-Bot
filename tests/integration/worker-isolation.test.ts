@@ -3,27 +3,31 @@ import { fork } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cpSync, mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequest } from '../../src/core/worker/rpc.js';
-import { signCapabilities } from '../../src/core/worker/capabilitySignature.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const childEntry = join(__dirname, '../fixtures/worker-plugins/child-entry.ts');
-const fixtureDir = join(__dirname, '../fixtures/worker-plugins/demo');
-const TEST_SECRET = 'isolation-test-secret-67890';
+const sourceFixtureDir = join(__dirname, '../fixtures/worker-plugins/demo');
+const fixtureDir = join(process.cwd(), 'data', 'plugins', 'demoi');
 
 describe('worker isolation integration', () => {
     let child: ChildProcess;
     let pending: Map<string, (value: unknown) => void>;
 
     beforeAll(async() => {
+        mkdirSync(join(process.cwd(), 'data', 'plugins'), { recursive: true });
+        rmSync(fixtureDir, { recursive: true, force: true });
+        cpSync(sourceFixtureDir, fixtureDir, { recursive: true });
+        writeFileSync(join(fixtureDir, 'plugin.json'), JSON.stringify({ id: 'demoi', name: 'Demo', capabilities: ['events:messageCreate', 'api:sendMessage'] }));
+        writeFileSync(join(fixtureDir, 'plugin.js'), readFileSync(join(fixtureDir, 'plugin.js'), 'utf8').replace(/'demo'/g, "'demoi'"));
         child = fork(childEntry, [], {
             execArgv: ['--import', 'tsx'],
             env: {
                 ...process.env,
-                PLUGIN_ID: 'demo',
+                PLUGIN_ID: 'demoi',
                 PLUGIN_DIR: fixtureDir,
-                PLUGIN_CAPABILITY_SECRET: TEST_SECRET,
-                PLUGIN_CAPABILITIES: JSON.stringify(signCapabilities('demo', ['events:messageCreate', 'api:sendMessage'], TEST_SECRET))
+                PLUGIN_CAPABILITIES: JSON.stringify(['events:messageCreate', 'api:sendMessage'])
             },
             stdio: ['inherit', 'inherit', 'inherit', 'ipc']
         });
@@ -43,10 +47,11 @@ describe('worker isolation integration', () => {
 
     afterAll(() => {
         child.kill();
+        rmSync(fixtureDir, { recursive: true, force: true });
     });
 
     function rpc(method: string, payload: unknown): Promise<any> {
-        const req = createRequest('demo', method, payload);
+        const req = createRequest('demoi', method, payload);
         return new Promise((resolve) => {
             pending.set(req.correlationId, resolve);
             child.send(req);

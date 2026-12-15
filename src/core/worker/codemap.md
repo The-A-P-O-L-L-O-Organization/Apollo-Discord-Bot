@@ -12,15 +12,15 @@ Isolates third-party plugins in forked child processes with capability-based sec
 | `rpc.ts` | Message helpers with correlation ids and oversize payload guard |
 | `rpc-schemas.ts` | Zod RPC request and response schemas with factory validators |
 | `pluginManifest.ts` | Parses and validates plugin manifest capabilities against known set |
-| `capabilitySignature.ts` | HMAC signing and verification for granted capability sets |
+| `hostCallDispatcher.ts` | HMAC signing and verification for granted capability sets |
 
 ## Design
-- `workerHost.ts`: supervisor owning `WorkerInfo` (child, granted capabilities, manifest) and per-plugin circuit state (`crashes`, `lastCrashAt`, `state`, `nextAttemptAt`). Uses `node:child_process` `fork`, signs granted capabilities via `capabilitySignature.ts`, logs high-risk grants (`HIGH_RISK_CAPABILITIES`) through `securityLog.ts`. Restarts with backoff, disables after `MAX_CRASHES` (5), recovers after `HEALTHY_WINDOW_MS`.
+- `workerHost.ts`: supervisor owning `WorkerInfo` (child, granted capabilities, manifest) and per-plugin circuit state (`crashes`, `lastCrashAt`, `state`, `nextAttemptAt`). Uses `node:child_process` `fork`, signs granted capabilities via `hostCallDispatcher.ts`, logs high-risk grants (`HIGH_RISK_CAPABILITIES`) through `securityLog.ts`. Restarts with backoff, disables after `MAX_CRASHES` (5), recovers after `HEALTHY_WINDOW_MS`.
 - `workerChild.ts`: `runChild({ pluginDir, env, processLike, loader })` verifies signed capabilities against `PLUGIN_CAPABILITY_SECRET` or `QUEUE_HMAC_SECRET`, exposes capability-checked `host.call(capability, payload)`, routes lifecycle and command/event RPC to the plugin instance, supports `api:i18n` translation forwarding.
 - `rpc-schemas.ts`: zod schemas `RPCRequestSchema`, `RPCResponseSchema`, `RPCMessageSchema` with `createRequest`, `createResponse`, `isRequest`, `isResponse`, `validateRequest`, `validateResponse`, `validateMessage`. `MAX_PAYLOAD_BYTES` is 1 MiB.
 - `rpc.ts`: low-level message helpers including `isOversize` payload guard.
 - `pluginManifest.ts`: parses and validates `plugin.json` capabilities against the known set.
-- `capabilitySignature.ts`: HMAC sign and verify for granted capability sets.
+- `hostCallDispatcher.ts`: HMAC sign and verify for granted capability sets.
 - Patterns: Proxy (`host.call(capability, payload)` capability-checked RPC), Sandbox (forked child with signed capabilities and resource limits), Factory (`createRequest`/`createResponse` validators), Circuit Breaker (crash counting with backoff disable and healthy-window recovery).
 
 ## Flow

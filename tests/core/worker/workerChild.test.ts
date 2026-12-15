@@ -4,22 +4,18 @@ import { join } from 'node:path';
 import type { PluginInstance } from '../../../src/core/worker/workerChild.js';
 import type { RPCMessage } from '../../../src/core/worker/rpc.js';
 import { runChild } from '../../../src/core/worker/workerChild.js';
-import { signCapabilities } from '../../../src/core/worker/capabilitySignature.js';
 
 type RunChildOptions = Parameters<typeof runChild>[0];
 
-const TEST_SECRET = 'worker-child-test-secret';
-
-function signedEnv(pluginId: string, capabilities: string[] = []): Record<string, string> {
+function envFor(pluginId: string, capabilities: string[] = []): Record<string, string> {
     return {
         PLUGIN_ID: pluginId,
-        PLUGIN_CAPABILITY_SECRET: TEST_SECRET,
-        PLUGIN_CAPABILITIES: JSON.stringify(signCapabilities(pluginId, capabilities, TEST_SECRET))
+        PLUGIN_CAPABILITIES: JSON.stringify(capabilities)
     };
 }
 
-function lastResponse(processLike: { send: ReturnType<typeof vi.fn> }): { kind?: string; result: { ok: boolean; error?: string }; correlationId: string } {
-    const calls = processLike.send.mock.calls.map(call => call[0] as { kind?: string; result: { ok: boolean; error?: string }; correlationId: string });
+function lastResponse(processLike: { send: ReturnType<typeof vi.fn> }): { kind?: string; result: { ok: boolean; error?: string; [key: string]: unknown }; correlationId: string } {
+    const calls = processLike.send.mock.calls.map(call => call[0] as { kind?: string; result: { ok: boolean; error?: string; [key: string]: unknown }; correlationId: string });
     const response = [...calls].reverse().find(msg => msg?.kind === 'response');
     if (!response) {
         throw new Error('Expected a worker RPC response to have been sent');
@@ -40,7 +36,7 @@ describe('workerChild', () => {
         pluginDir = join(process.cwd(), 'data', 'plugins', 'fake');
         mkdirSync(pluginDir, { recursive: true });
         processLike = {
-            env: signedEnv('fake'),
+            env: envFor('fake'),
             send: vi.fn(),
             on: vi.fn(),
             exit: vi.fn()
@@ -49,12 +45,13 @@ describe('workerChild', () => {
 
     afterEach(() => {
         rmSync(pluginDir, { recursive: true, force: true });
+        vi.useRealTimers();
     });
 
     it('should wire plugin onLoad and respond to command requests', async() => {
         const child = await runChild({
             pluginDir,
-            env: signedEnv('fake'),
+            env: envFor('fake'),
             processLike: processLike as unknown as RunChildOptions['processLike'],
             loader: (async () => ({
                 default: class FakePlugin {
@@ -79,7 +76,7 @@ describe('workerChild', () => {
     it('should respond with error result on exception', async() => {
         const child = await runChild({
             pluginDir,
-            env: signedEnv('fake'),
+            env: envFor('fake'),
             processLike: processLike as unknown as RunChildOptions['processLike'],
             loader: (async () => ({
                 default: class BadPlugin {
@@ -104,7 +101,7 @@ describe('workerChild', () => {
         let loaded = false;
         const child = await runChild({
             pluginDir,
-            env: signedEnv('fake'),
+            env: envFor('fake'),
             processLike: processLike as unknown as RunChildOptions['processLike'],
             loader: (async () => ({
                 default: class LoadPlugin {
@@ -127,7 +124,7 @@ describe('workerChild', () => {
     it('should reject plugins without static id', async() => {
         await expect(runChild({
             pluginDir,
-            env: signedEnv('fake'),
+            env: envFor('fake'),
             processLike: processLike as unknown as RunChildOptions['processLike'],
             loader: (async () => ({ default: class NoId {} })) as unknown as () => Promise<{ default: PluginInstance }>
         })).rejects.toThrow(/static id/);
@@ -136,7 +133,7 @@ describe('workerChild', () => {
     it('should emit lifecycle:ready after plugin verification', async() => {
         await runChild({
             pluginDir,
-            env: signedEnv('fake'),
+            env: envFor('fake'),
             processLike: processLike as unknown as RunChildOptions['processLike'],
             loader: (async () => ({
                 default: class ReadyPlugin {
@@ -151,7 +148,7 @@ describe('workerChild', () => {
     it('should describe plugin commands on lifecycle:describe', async() => {
         const child = await runChild({
             pluginDir,
-            env: signedEnv('fake'),
+            env: envFor('fake'),
             processLike: processLike as unknown as RunChildOptions['processLike'],
             loader: (async () => ({
                 default: class DescribePlugin {
@@ -175,7 +172,7 @@ describe('workerChild', () => {
     it('should return empty commands on lifecycle:describe by default', async() => {
         const child = await runChild({
             pluginDir,
-            env: signedEnv('fake'),
+            env: envFor('fake'),
             processLike: processLike as unknown as RunChildOptions['processLike'],
             loader: (async () => ({
                 default: class PlainPlugin {
@@ -198,7 +195,7 @@ describe('workerChild', () => {
     it('should acknowledge event:register', async() => {
         const child = await runChild({
             pluginDir,
-            env: signedEnv('fake'),
+            env: envFor('fake'),
             processLike: processLike as unknown as RunChildOptions['processLike'],
             loader: (async () => ({
                 default: class EventPlugin {
@@ -215,5 +212,34 @@ describe('workerChild', () => {
         const sent = lastResponse(processLike);
         expect(sent.correlationId).toBe('c6');
         expect(sent.result.ok).toBe(true);
+    });
+
+    it('times out pending host calls and cleans up', async() => {
+        vi.useFakeTimers();
+        let hostResult: { ok: boolean; error?: string } | undefined;
+        const child = await runChild({
+            pluginDir,
+            env: envFor('fake', ['api:i18n']),
+            processLike: processLike as unknown as RunChildOptions['processLike'],
+            loader: (async () => ({
+                default: class HostCallPlugin {
+                    static get id() { return 'fake'; }
+                    host: { call: (m: string, p: unknown) => Promise<{ ok: boolean; error?: string }> };
+                    constructor(host: { call: (m: string, p: unknown) => Promise<{ ok: boolean; error?: string }> }) {
+                        this.host = host;
+                    }
+                    async onCommand() {
+                        hostResult = await this.host.call('api:i18n', { key: 'hello' });
+                        return hostResult;
+                    }
+                }
+            })) as unknown as () => Promise<{ default: PluginInstance }>
+        });
+
+        void child.handleMessage({ kind: 'request', pluginId: 'fake', method: 'command:run', payload: {}, correlationId: 'c-timeout' } as unknown as RPCMessage);
+        await vi.advanceTimersByTimeAsync(10_001);
+        await Promise.resolve();
+        expect(hostResult?.ok).toBe(false);
+        expect(hostResult?.error).toMatch(/timed out/i);
     });
 });
