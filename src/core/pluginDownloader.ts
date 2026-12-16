@@ -399,12 +399,16 @@ export async function downloadPluginArchive(url: string, {
             if (currentParsed.protocol !== 'https:') {
                 throw new Error('Plugin downloads must use https.');
             }
+            const safeUrl = currentParsed.href;
+            if (!safeUrl.startsWith('https://')) {
+                throw new Error('Plugin downloads must use https.');
+            }
             if (skipDnsCheck) {
-                response = await fetchImpl(currentUrl, { signal: controller.signal, redirect: 'manual' });
+                response = await fetchImpl(safeUrl, { signal: controller.signal, redirect: 'manual' });
             } else if (fetchImpl !== globalThis.fetch) {
-                response = await fetchImpl(currentUrl, { signal: controller.signal, redirect: 'manual' });
+                response = await fetchImpl(safeUrl, { signal: controller.signal, redirect: 'manual' });
             } else {
-                response = await fetchPinned(currentUrl, currentResolvedIps, controller.signal);
+                response = await fetchPinned(safeUrl, currentResolvedIps, controller.signal);
             }
         } catch (err) {
             clearTimeout(timer);
