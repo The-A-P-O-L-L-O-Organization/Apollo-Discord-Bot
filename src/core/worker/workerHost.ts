@@ -321,9 +321,6 @@ export class WorkerHost extends EventEmitter {
         try {
             const timeout = new Promise<{ ok: false; error: string }>((resolve) => {
                 timer = setTimeout(() => resolve({ ok: false, error: `Host call timed out: ${method}` }), this._hostCallTimeoutMs);
-                if (typeof timer.unref === 'function') {
-                    timer.unref();
-                }
             });
             const result = await Promise.race([
                 dispatchHostCall(this._hostCallDeps, { pluginId: worker.pluginId, grantedCapabilities: new Set(worker.granted) }, method, payload),

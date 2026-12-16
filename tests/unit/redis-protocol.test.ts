@@ -1,30 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Mock ioredis
-const mockRedisInstance = {
-    connect: vi.fn(),
-    quit: vi.fn(),
-    ping: vi.fn(),
-    status: 'ready',
-    on: vi.fn()
-};
+const captured: { args: unknown[] }[] = [];
 
 vi.mock('ioredis', () => {
     return {
         default: class {
             options: unknown;
-            status: string;
-            on: unknown;
-            connect: unknown;
-            quit: unknown;
-            ping: unknown;
-            constructor(options: unknown) {
-                this.options = options;
-                this.status = 'ready';
-                this.on = mockRedisInstance.on;
-                this.connect = mockRedisInstance.connect;
-                this.quit = mockRedisInstance.quit;
-                this.ping = mockRedisInstance.ping;
+            status = 'ready';
+            on = vi.fn();
+            connect = vi.fn();
+            quit = vi.fn();
+            ping = vi.fn();
+            constructor(...args: unknown[]) {
+                captured.push({ args });
+                const [urlOrOptions, maybeOptions] = args;
+                this.options = typeof urlOrOptions === 'string' ? (maybeOptions ?? {}) : urlOrOptions;
             }
         }
     };
@@ -34,12 +24,15 @@ import { createRedisClient } from '../../src/utils/redis.js';
 
 describe('Redis protocol version', () => {
     beforeEach(() => {
+        captured.length = 0;
         vi.clearAllMocks();
     });
 
     it('creates client with protocol: 2 for RESP2 compatibility', () => {
         const client = createRedisClient({ mode: 'standalone', url: 'redis://localhost:6379' });
-        expect((client.options as any).protocol).toBe(2);
-        client.quit();
+        const ctor = captured[0];
+        const options = (typeof ctor?.args[0] === 'string' ? ctor?.args[1] : ctor?.args[0]) as Record<string, unknown> | undefined;
+        expect(options?.['protocol'] ?? (client as any).options?.['protocol']).toBe(2);
+        (client as any).quit?.();
     });
 });

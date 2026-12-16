@@ -108,9 +108,13 @@ export default class PluginManager {
                 logger.error({ err, pluginId, msg: '[PluginManager] Failed to disable crash-threshold plugin' });
             });
         };
-        this.workerHost.on('crash', ({ pluginId }: { pluginId: string }) => {
-            this.scheduleWorkerRestart(pluginId);
-        });
+        const anyHost = this.workerHost as unknown as { on?: (event: string, cb: (...args: any[]) => void) => void; setHostCallDeps?: (deps: unknown) => void };
+        if (typeof anyHost.on === 'function') {
+            anyHost.on('crash', ({ pluginId }: { pluginId: string }) => {
+                this.scheduleWorkerRestart(pluginId);
+            });
+        }
+        if (typeof anyHost.setHostCallDeps === 'function') {
         this.workerHost.setHostCallDeps({
             sendMessage: async ({ channelId, content, embeds, replyToMessageId }) => {
                 const channel = await this.client.channels.fetch(channelId);
@@ -153,6 +157,7 @@ export default class PluginManager {
                 return fixed(key, { ...(vars ?? {}), ...(typeof count === 'number' ? { count } : {}) });
             }
         });
+        }
     }
 
     async loadAll(config: ApolloConfig): Promise<void> {

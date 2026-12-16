@@ -1,0 +1,11 @@
+coverage:
+  status:
+    project:
+      default:
+        target: 28%
+        threshold: 1%
+    patch:
+      default:
+        informational: true
+comment:
+  require_changes: true

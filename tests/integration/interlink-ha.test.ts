@@ -1,11 +1,12 @@
-// @ts-nocheck -- pre-existing integration test; API updated in Phase 3, type migration deferred
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { GenericContainer, Wait } from 'testcontainers';
 import type { StartedTestContainer } from 'testcontainers';
 import Redis from 'ioredis';
 import type { Redis as RedisType } from 'ioredis';
+import { FencingTokenManager } from '../../src/gateway/fencing.js';
+import type { RedisClient } from '../../src/utils/redisCluster.js';
 
-const _Redis = Redis as unknown as new (options?: any) => RedisType;
+const _Redis = Redis as unknown as new (options?: unknown) => RedisType;
 
 describe('Interlink HA (Redis Failover)', () => {
     let masterContainer: StartedTestContainer | null = null;
@@ -14,12 +15,9 @@ describe('Interlink HA (Redis Failover)', () => {
     let masterPort: number;
     let sentinelHost: string;
     let redis: RedisType | null = null;
-    let authKey: string;
 
     beforeAll(async () => {
         try {
-            authKey = 'test-auth-key-0123456789abcdef0123456789abcdef';
-
             // Start master Redis
             masterContainer = await new GenericContainer('redis:8-alpine')
                 .withCommand(['redis-server', '--appendonly', 'yes'])
@@ -203,24 +201,24 @@ describe('Interlink HA (Redis Failover)', () => {
         const lockKey = 'interlink:coordination:lock';
         const counterKey = 'interlink:coordination:counter';
         
-        // Use the fencing token manager from gateway
-        const { createFencingTokenManager } = await import('../../src/gateway/leader.js');
-        const fencingManager = await createFencingTokenManager(redis, lockKey, 10000, counterKey);
+        const fencingManager = new FencingTokenManager(redis as unknown as RedisClient, { lockKey, ttlMs: 10000, counterKey });
+        await fencingManager.initialize();
 
-        // Acquire coordination lock
         const token = await fencingManager.acquireLockWithFencingToken('interlink-instance-1');
         expect(token).not.toBeNull();
-        if (token === null) return;
+        if (token === null) {
+            await fencingManager.close();
+            return;
+        }
 
-        // Verify lock held
-        const holder = await redis.get(lockKey);
-        expect(holder).toBe('interlink-instance-1');
+        const raw = await redis.get(lockKey);
+        expect(raw).not.toBeNull();
+        const holder = JSON.parse(raw as string) as { podId?: string };
+        expect(holder.podId).toBe('interlink-instance-1');
 
-        // Try to acquire from another instance (should fail)
         const token2 = await fencingManager.acquireLockWithFencingToken('interlink-instance-2');
         expect(token2).toBeNull();
 
-        // Release
         const released = await fencingManager.releaseLock('interlink-instance-1', token);
         expect(released).toBe(true);
 

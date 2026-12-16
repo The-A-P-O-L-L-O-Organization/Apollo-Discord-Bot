@@ -18,8 +18,8 @@ vi.mock('ioredis', () => {
             connect: unknown;
             quit: unknown;
             ping: unknown;
-            constructor(options: unknown) {
-                this.options = options;
+            constructor(urlOrOptions?: unknown, maybeOptions?: unknown) {
+                this.options = typeof urlOrOptions === 'string' ? (maybeOptions ?? {}) : urlOrOptions;
                 this.status = 'ready';
                 this.on = mockRedisInstance.on;
                 this.connect = mockRedisInstance.connect;
