@@ -10,11 +10,14 @@ We use the [MADR format](https://adr.github.io/madr/) (Markdown ADRs).
 | 0001 | Monolith with Gateway/Worker Role Split | Accepted | 2026-09-27 | — |
 | 0002 | Dual Database Adapters (SQLite/PostgreSQL) | Accepted | 2026-09-27 | — |
 | 0003 | BullMQ + Redis with HMAC-Signed Jobs | Accepted | 2026-09-27 | — |
-| 0004 | Plugin Sandbox with Manifest Verification | Accepted | 2026-09-27 | — |
+| 0004 | Plugin Sandbox with Manifest Verification | Superseded | 2026-09-27 | 0009, 0010 |
 | 0005 | Interlink At-Most-Once Protobuf Relay | Accepted | 2026-09-19 | — |
 | 0006 | i18n Contract (Namespace=Plugin, en-US Canonical) | Accepted | 2026-09-22 | — |
 | 0007 | Observability Stack (OTel+Prometheus+Pino) | Accepted | 2026-09-27 | — |
 | 0008 | Mandatory Health and Socket Authentication in Production | Accepted | 2026-10-11 | — |
+| 0009 | Plugin Sandbox Boundary and Deployment Prerequisites | Accepted | 2026-12-15 | 0004 (partial) |
+| 0010 | Production Artifact Integrity Model | Accepted | 2026-12-15 | 0004 (partial) |
+| 0011 | Atomic Leader Lease and Fencing | Accepted | 2026-12-15 | — |
 
 ## Process
 

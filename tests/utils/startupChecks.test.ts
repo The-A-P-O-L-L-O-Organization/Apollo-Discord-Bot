@@ -93,30 +93,28 @@ describe('warnUnverifiedPlugins', () => {
         process.env = originalEnv;
     });
 
-    it('should warn when ALLOW_UNVERIFIED_PLUGINS=1 and NODE_ENV=production', async() => {
+    it('should fail closed when ALLOW_UNVERIFIED_PLUGINS=1 and NODE_ENV=production', async() => {
         process.env['ALLOW_UNVERIFIED_PLUGINS'] = '1';
         process.env['NODE_ENV'] = 'production';
         
-        const mockLogger = { warn: vi.fn() };
+        const mockLogger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() };
         vi.doMock('../../src/utils/logger.js', () => ({
-            createLogger: () => mockLogger
+            createLogger: () => mockLogger,
+            logger: mockLogger
         }));
         
         const { warnUnverifiedPlugins } = await import('../../src/utils/startupChecks.js');
-        warnUnverifiedPlugins();
-        
-        expect(mockLogger.warn).toHaveBeenCalledWith(
-            expect.stringContaining('[SECURITY] ALLOW_UNVERIFIED_PLUGINS is enabled in production!')
-        );
+        expect(() => warnUnverifiedPlugins()).toThrow(/not permitted in production/);
     });
 
     it('should not warn when ALLOW_UNVERIFIED_PLUGINS=0 and NODE_ENV=production', async() => {
         process.env['ALLOW_UNVERIFIED_PLUGINS'] = '0';
         process.env['NODE_ENV'] = 'production';
         
-        const mockLogger = { warn: vi.fn() };
+        const mockLogger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() };
         vi.doMock('../../src/utils/logger.js', () => ({
-            createLogger: () => mockLogger
+            createLogger: () => mockLogger,
+            logger: mockLogger
         }));
         
         const { warnUnverifiedPlugins } = await import('../../src/utils/startupChecks.js');
@@ -125,28 +123,31 @@ describe('warnUnverifiedPlugins', () => {
         expect(mockLogger.warn).not.toHaveBeenCalled();
     });
 
-    it('should not warn when ALLOW_UNVERIFIED_PLUGINS=1 and NODE_ENV=development', async() => {
+    it('should warn but allow when ALLOW_UNVERIFIED_PLUGINS=1 and NODE_ENV=development', async() => {
         process.env['ALLOW_UNVERIFIED_PLUGINS'] = '1';
         process.env['NODE_ENV'] = 'development';
         
-        const mockLogger = { warn: vi.fn() };
+        const mockLogger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() };
         vi.doMock('../../src/utils/logger.js', () => ({
-            createLogger: () => mockLogger
+            createLogger: () => mockLogger,
+            logger: mockLogger
         }));
         
         const { warnUnverifiedPlugins } = await import('../../src/utils/startupChecks.js');
-        warnUnverifiedPlugins();
-        
-        expect(mockLogger.warn).not.toHaveBeenCalled();
+        expect(() => warnUnverifiedPlugins()).not.toThrow();
+        expect(mockLogger.warn).toHaveBeenCalledWith(
+            expect.stringContaining('ALLOW_UNVERIFIED_PLUGINS is enabled')
+        );
     });
 
     it('should not warn when neither condition is met', async() => {
         process.env['ALLOW_UNVERIFIED_PLUGINS'] = '0';
         process.env['NODE_ENV'] = 'development';
         
-        const mockLogger = { warn: vi.fn() };
+        const mockLogger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() };
         vi.doMock('../../src/utils/logger.js', () => ({
-            createLogger: () => mockLogger
+            createLogger: () => mockLogger,
+            logger: mockLogger
         }));
         
         const { warnUnverifiedPlugins } = await import('../../src/utils/startupChecks.js');
@@ -159,9 +160,10 @@ describe('warnUnverifiedPlugins', () => {
         delete process.env['ALLOW_UNVERIFIED_PLUGINS'];
         process.env['NODE_ENV'] = 'production';
         
-        const mockLogger = { warn: vi.fn() };
+        const mockLogger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() };
         vi.doMock('../../src/utils/logger.js', () => ({
-            createLogger: () => mockLogger
+            createLogger: () => mockLogger,
+            logger: mockLogger
         }));
         
         const { warnUnverifiedPlugins } = await import('../../src/utils/startupChecks.js');
@@ -187,9 +189,10 @@ describe('warnMissingOtelEndpoint', () => {
     it('should warn when OTEL_ENDPOINT is missing in production', async () => {
         process.env['NODE_ENV'] = 'production';
 
-        const mockLogger = { warn: vi.fn() };
+        const mockLogger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() };
         vi.doMock('../../src/utils/logger.js', () => ({
-            createLogger: () => mockLogger
+            createLogger: () => mockLogger,
+            logger: mockLogger
         }));
 
         const { warnMissingOtelEndpoint } = await import('../../src/utils/startupChecks.js');
@@ -204,9 +207,10 @@ describe('warnMissingOtelEndpoint', () => {
         process.env['NODE_ENV'] = 'production';
         process.env['OTEL_ENDPOINT'] = 'http://otel-collector:4318/v1/traces';
 
-        const mockLogger = { warn: vi.fn() };
+        const mockLogger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() };
         vi.doMock('../../src/utils/logger.js', () => ({
-            createLogger: () => mockLogger
+            createLogger: () => mockLogger,
+            logger: mockLogger
         }));
 
         const { warnMissingOtelEndpoint } = await import('../../src/utils/startupChecks.js');
@@ -218,9 +222,10 @@ describe('warnMissingOtelEndpoint', () => {
     it('should not warn when OTEL_ENDPOINT is missing outside production', async () => {
         process.env['NODE_ENV'] = 'development';
 
-        const mockLogger = { warn: vi.fn() };
+        const mockLogger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() };
         vi.doMock('../../src/utils/logger.js', () => ({
-            createLogger: () => mockLogger
+            createLogger: () => mockLogger,
+            logger: mockLogger
         }));
 
         const { warnMissingOtelEndpoint } = await import('../../src/utils/startupChecks.js');
@@ -232,9 +237,10 @@ describe('warnMissingOtelEndpoint', () => {
     it('should not warn when NODE_ENV is unset', async () => {
         delete process.env['NODE_ENV'];
 
-        const mockLogger = { warn: vi.fn() };
+        const mockLogger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() };
         vi.doMock('../../src/utils/logger.js', () => ({
-            createLogger: () => mockLogger
+            createLogger: () => mockLogger,
+            logger: mockLogger
         }));
 
         const { warnMissingOtelEndpoint } = await import('../../src/utils/startupChecks.js');

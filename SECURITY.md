@@ -145,20 +145,20 @@ Apollo executes powerful automation with first-party and optionally third-party 
 
 Current controls:
 
-- `plugin-manifest.json` pins SHA-256 hashes for integrity verification.
-- `pnpm manifest` regenerates hashes; CI fails on drift.
-- `PluginInstaller`, `PluginLoader`, `PluginReloader`, `PluginEnabler`, and `PluginDisabler` isolate lifecycle transitions.
+- Built-in plugin source is hash-pinned in `plugin-manifest.json` and verified at startup (`pnpm manifest` regenerates; CI fails on drift).
+- Installed third-party plugin archives are verified during install (signed/trusted archive + manifest/hash checks), and an install record is persisted for runtime re-verification before load/reload.
+- `PluginLoader`, `PluginReloader`, `PluginEnabler`, and `PluginDisabler` isolate lifecycle transitions; PluginManager enforces command registration/cleanup and fail-closed worker startup.
 - `pluginSigstore.ts` supports signature verification workflows.
-- All third-party plugin installs require Sigstore verification by default via `installPlugin`.
-- Installation verifies the whole archive against the signed per-file hash manifest, not just the entry file.
-- Plugin capabilities declared in `plugin.json` must be a subset of the signed manifest capabilities.
-- Third-party worker plugins execute in sandboxed child processes.
-- Capability-gated RPC schemas in `src/core/worker/rpc-schemas.ts` define the only sanctioned host surface.
-- `ALLOW_UNVERIFIED_PLUGINS=1` explicitly bypasses verification and warns in production.
+- Plugin capabilities declared in `plugin.json` must be a subset of the signed/verified manifest capabilities.
+- Third-party worker plugins run in child processes with host-authoritative RPC (`src/core/worker/hostCallDispatcher.ts`, `rpc-schemas.ts`) as the sanctioned host surface.
+- Sandbox backend selection is fail-closed (`none` default). OS-enforced sandbox containment is not yet proven/implemented; requested resource limits are not proof of containment.
+- Third-party plugins are blocked in production unless explicitly enabled after isolation controls are verified (`ENABLE_THIRD_PARTY_PLUGINS=1`).
+- `ALLOW_UNVERIFIED_PLUGINS=1` is not permitted in production (fail-closed). Non-production bypass is explicit and audited.
 
 Operator and contributor rules:
 
-- Do not enable `ALLOW_UNVERIFIED_PLUGINS=1` in production.
+- Do not enable `ALLOW_UNVERIFIED_PLUGINS=1` in production (it is rejected).
+- Do not enable third-party plugins in production unless a real OS-enforced sandbox boundary has been implemented and verified.
 - Review third-party plugin source, permissions, network behavior, persistence behavior, and update cadence before installing.
 - Keep `plugin-manifest.json` updates in focused commits and review hash diffs.
 - Treat plugin ZIP downloads as untrusted input: validate HTTPS sources, archive paths, sizes, filenames, and extracted permissions.
@@ -234,7 +234,7 @@ Operator legal duties live in `legal/TOS.md`, `legal/PRIVACY.md`, and `legal/LEG
 
 | Workflow | Security enforcement |
 |----------|----------------------|
-| `ci.yml` | ESLint, Vitest, coverage, Rust build/test, Go build/test, buf lint, `pnpm audit`, manifest drift |
+| `ci.yml` | oxlint, typecheck, build, Vitest, coverage, chaos (Redis), Rust build/test, Go build/test, buf lint, `pnpm audit`, manifest drift |
 | `proto-contract.yml` | Cross-runtime protobuf generation, compile checks, and breaking-change detection |
 | `security.yml` | CodeQL, dependency review, SAST |
 | `semgrep.yml` | Static-analysis rules for risky patterns |

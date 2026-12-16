@@ -169,7 +169,7 @@ pnpm dev
 | `POD_ID` | hostname or `default` | Unique identity for leader election and locks |
 | `GUILD_ID` | unset | Instant guild command sync for development |
 | `SHARD_COUNT` | `1` | Fixed shard total or `auto`; see sharding section |
-| `PLUGIN_DIR` | `./src/plugins` | Worker sandbox plugin root |
+| `PLUGIN_DIR` | `./src/plugins` | Plugin directory root (third-party workers use fail-closed child-process boundary) |
 | `APOLLO_GUILD_ID` | unset | Guild scope for CLI operations |
 | `APOLLO_SOCKET_PATH` | `./data/apollo.sock` | Unix socket for admin RPC |
 | `APOLLO_SOCKET_TOKEN` | unset | Bearer token for socket authentication |
@@ -580,7 +580,7 @@ Current sources are TypeScript under `src/**/*.ts` emitting to `dist/`. Older no
 | `src/events/*.js` | `src/plugins/*/events/*.ts` |
 | `src/handlers/` | Removed; lifecycle lives in `src/core/` |
 | `tests/**/*.test.js`, `tests/setup.js` | `tests/**/*.test.{js,ts}`, `tests/setup.ts` |
-| `eslint src/**/*.js` | `pnpm lint` (`eslint 'src/**/*.ts'`) |
+| `eslint src/**/*.js` | `pnpm lint` (`oxlint --type-aware --type-check`) |
 
 Database access is async. Older synchronous `getGuildData` call sites must `await` results and prefer `updateGuildData` for atomic mutations.
 

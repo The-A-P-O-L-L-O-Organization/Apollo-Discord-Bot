@@ -25,7 +25,7 @@ Subdirectories: `admin/`, `automod/`, `integrations/`, `interlink/`, `moderation
 5. `onDisable` unloads commands/events, stops schedulers, removes socket handlers; `onUnload` releases resources. Regenerate integrity with `pnpm manifest`.
 
 ## Integration
-- `src/core/Plugin.ts` and `src/core/PluginManager.ts` for lifecycle, `src/core/worker/workerHost.ts` for sandboxed third-party plugins, `plugin-manifest.json` for SHA-256 integrity.
+- `src/core/Plugin.ts` and `src/core/PluginManager.ts` for lifecycle, `src/core/worker/workerHost.ts` for third-party child-process plugin boundary (fail-closed), `plugin-manifest.json` for built-in SHA-256 integrity.
 - `src/utils/db.ts` (`getGuildData`, `setGuildData`, `getUserData`) for persistence, `src/utils/logger.ts` pino child loggers, `src/config/config.ts` for feature flags.
 - `src/queue/queue.ts` BullMQ plus `src/core/EventBus.ts` Redis bus (`plugin.action` events) for cross-pod work; gateway leader in `src/gateway/leader.ts` gates schedulers with `withLock`.
 - `services/interlink/` Go relay plus `protos/interlink/` contracts for interlink transport.

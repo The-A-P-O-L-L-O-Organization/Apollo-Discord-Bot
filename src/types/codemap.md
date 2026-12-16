@@ -7,7 +7,7 @@ Shared strict TypeScript contracts for config, plugins, queue, gateway, database
 
 | File | Purpose |
 |---|---|
-| `capabilities.ts` | Defines plugin capability types for sandboxed worker checks. |
+| `capabilities.ts` | Defines plugin capability types for worker host-call authorization checks. |
 | `cli.ts` | Defines admin CLI command and context contracts. |
 | `config.ts` | Defines bot configuration shape (Discord, database, queue, plugin settings). |
 | `database.ts` | Defines database connection and record contracts for Knex adapters. |

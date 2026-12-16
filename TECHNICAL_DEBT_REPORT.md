@@ -1,8 +1,8 @@
 # Technical Debt Scan Report — Apollo Discord Bot
 
-**Generated:** 2026-11-06
+**Generated:** 2026-12-16
 **Scope:** `src/` directory and `package.json`
-**Total source files:** 295 TypeScript files, ~51,280 lines of code
+**Total source files:** 299 TypeScript files, ~52,188 lines of code
 
 ---
 
@@ -10,15 +10,15 @@
 
 | Category | Critical | High | Medium | Low | Total |
 |----------|----------|------|--------|-----|-------|
-| **Dependencies** | 0 | 2 | 16 | 0 | 18 |
-| **Legacy Patterns** | 0 | 0 | 7 | 0 | 7 |
-| **Code Quality** | 1 | 2 | 4 | 0 | 7 |
+| **Dependencies** | 0 | 4 | 14 | 0 | 18 |
+| **Legacy Patterns** | 0 | 0 | 8 | 0 | 8 |
+| **Code Quality** | 2 | 3 | 4 | 0 | 9 |
 | **Test Gaps** | 0 | 1 | 5 | 0 | 6 |
-| **Architecture** | 0 | 2 | 2 | 1 | 5 |
-| **Security** | 0 | 3 | 2 | 5 | 10 |
+| **Architecture** | 0 | 2 | 3 | 1 | 6 |
+| **Security** | 0 | 2 | 2 | 5 | 9 |
 | **Performance** | 0 | 0 | 2 | 2 | 4 |
 | **Operational** | 0 | 0 | 2 | 0 | 2 |
-| **TOTAL** | **1** | **10** | **40** | **8** | **59** |
+| **TOTAL** | **2** | **12** | **40** | **8** | **62** |
 
 ---
 
@@ -28,29 +28,29 @@
 
 | Package | Current | Wanted | Latest | Risk |
 |---------|---------|--------|--------|------|
-| `chokidar` | 5.0.0 | 5.0.0 | 6.0.0 | Production dependency |
+| `chokidar` | 5.0.0 | 5.0.0 | 6.0.1 | Production dependency |
+| `hono` | 4.13.23 | 4.13.23 | 5.0.3 | Production dependency |
+| `i18next` | 26.7.2 | 26.7.2 | 27.2.13 | Production dependency |
 | `pino-http` | 10.5.0 | 10.5.0 | 11.0.0 | Production dependency |
 
 ### Medium Severity
 
 | Package | Current | Latest | Risk |
 |---------|---------|--------|------|
-| `@hono/node-server` | 2.1.5 | 2.1.6 | Production dependency |
-| `discord.js` | 14.28.0 | 14.28.1 | Production dependency |
-| `hono` | 4.13.14 | 4.13.16 | Production dependency |
-| `i18next-fs-backend` | 2.6.9 | 2.6.10 | Production dependency |
-| `jose` | 6.2.14 | 6.2.15 | Production dependency |
-| `msgpackr` | 2.1.3 | 2.1.4 | Production dependency |
-| `@bull-board/api` | 9.10.5 | 9.11.0 | Production dependency |
-| `@bull-board/hono` | 9.10.5 | 9.11.0 | Production dependency |
-| `@vitest/coverage-v8` | 5.0.5 | 5.1.0 | Development dependency |
-| `@vitest/ui` | 5.0.5 | 5.1.0 | Development dependency |
-| `bullmq` | 6.5.3 | 6.7.0 | Production dependency |
-| `fast-xml-parser` | 5.11.2 | 5.12.0 | Production dependency |
-| `i18next` | 26.5.12 | 26.7.1 | Production dependency |
-| `i18next-cli` | 1.80.7 | 1.82.5 | Development dependency |
-| `oxlint` | 1.90.0 | 1.91.0 | Development dependency |
-| `vitest` | 5.0.5 | 5.1.0 | Development dependency |
+| `@hono/node-server` | 2.1.11 | 2.1.13 | Production dependency |
+| `@testcontainers/redis` | 12.2.2 | 12.2.3 | Development dependency |
+| `@types/node` | 26.6.11 | 26.6.12 | Development dependency |
+| `acorn` | 8.19.0 | 8.19.2 | Production dependency |
+| `bullmq` | 6.7.13 | 6.7.14 | Production dependency |
+| `i18next-fs-backend` | 2.7.3 | 2.7.4 | Production dependency |
+| `jose` | 6.3.0 | 6.3.1 | Production dependency |
+| `testcontainers` | 12.2.2 | 12.2.3 | Development dependency |
+| `tsx` | 4.23.15 | 4.23.16 | Development dependency |
+| `@connectrpc/connect` | 2.3.0 | 2.4.1 | Production dependency |
+| `@connectrpc/connect-node` | 2.3.0 | 2.4.1 | Production dependency |
+| `i18next-cli` | 1.97.0 | 1.98.0 | Development dependency |
+| `ioredis` | 6.1.1 | 6.2.0 | Production dependency |
+| `oxlint` | 1.96.0 | 1.98.0 | Development dependency |
 
 **Note:** No known vulnerabilities per `pnpm audit` (as of scan date).
 
@@ -64,8 +64,9 @@
 |------|-------|--------|
 | `src/core/BuiltinPluginLoader.ts` | Sync JSON.parse(readFileSync()) in async context | Found 1 occurrence(s); blocks event loop; should use async fs |
 | `src/core/BuiltinPluginLoader.ts` | Dynamic import with cache-busting query parameter | Defeats module caching; potential for loading inconsistent versions |
-| `src/core/PluginInstaller.ts` | Sync JSON.parse(readFileSync()) in async context | Found 3 occurrence(s); blocks event loop; should use async fs |
+| `src/core/PluginManager.ts` | Sync JSON.parse(readFileSync()) in async context | Found 1 occurrence(s); blocks event loop; should use async fs |
 | `src/core/pluginDownloader.ts` | Sync JSON.parse(readFileSync()) in async context | Found 2 occurrence(s); blocks event loop; should use async fs |
+| `src/core/pluginInstallRecord.ts` | Sync JSON.parse(readFileSync()) in async context | Found 2 occurrence(s); blocks event loop; should use async fs |
 | `src/i18n/I18nService.ts` | Sync JSON.parse(readFileSync()) in async context | Found 1 occurrence(s); blocks event loop; should use async fs |
 | `src/i18n/commandPayload.ts` | Sync JSON.parse(readFileSync()) in async context | Found 1 occurrence(s); blocks event loop; should use async fs |
 | `src/utils/healthServer.ts` | Raw SQL in health check | await knex.raw('SELECT 1') — bypasses query builder; inconsistent with adapter pattern |
@@ -86,12 +87,14 @@
 
 | File | Lines | Issue |
 |------|-------|-------|
+| `src/core/PluginManager.ts` | 747 | God file — violates SRP, extremely large |
 | `src/utils/metrics.ts` | 940 | God file — violates SRP, extremely large |
 
 ### High Severity
 
 | File | Lines | Issue |
 |------|-------|-------|
+| `src/core/pluginDownloader.ts` | 621 | Very large file — multiple responsibilities |
 | `src/types/shared.ts` | 681 | Very large file — multiple responsibilities |
 | `src/utils/integrationPoller.ts` | 641 | Very large file — multiple responsibilities |
 
@@ -99,7 +102,7 @@
 
 | File | Lines | Issue |
 |------|-------|-------|
-| `src/index.ts` | 501 | Large file — consider splitting |
+| `src/index.ts` | 536 | Large file — consider splitting |
 | `src/plugins/moderation/commands/blacklist.ts` | 537 | Large file — consider splitting |
 | `src/plugins/moderation/commands/case.ts` | 569 | Large file — consider splitting |
 | `src/plugins/utility/commands/tag.ts` | 535 | Large file — consider splitting |
@@ -133,7 +136,7 @@
 | Issue | Location | Impact |
 |-------|----------|--------|
 | EventBus Triple Responsibility — event emission, RPC-style APIs (provide/call), and distributed state (provideState/watchState) in one class | `src/core/EventBus.ts` | Three distinct responsibilities combined |
-| Plugin Manager God Class — handles discovery, loading, dependency resolution, worker spawning, capability indexing, socket handlers, command sync | `src/core/PluginManager.ts` | 470 lines; violates SRP |
+| Plugin Manager God Class — handles discovery, loading, dependency resolution, worker spawning, capability indexing, socket handlers, command sync | `src/core/PluginManager.ts` | 747 lines; violates SRP |
 
 ### Medium Severity
 
@@ -141,6 +144,7 @@
 |-------|----------|--------|
 | Hardcoded capability list must be manually kept in sync | `src/core/PluginManager.ts` | ALL_PLUGIN_CAPABILITIES array not auto-generated from plugin manifests |
 | Client augmentation — client.commands, client.config, client.stats, client.manager, client.bus, client.socketServer added dynamically | `src/index.ts` | No TypeScript safety for augmented properties |
+| Dual adapter pattern (Knex + better-sqlite3) with runtime branching | `src/utils/db.ts` | Runtime if/else branches between adapters; test/production divergence |
 
 ### Low Severity
 
@@ -157,7 +161,6 @@
 | Issue | Location | Risk |
 |-------|----------|------|
 | ENCRYPTION_KEY optional — empty string allowed at config level | `src/config/config.ts` | src/utils/encryption.ts throws only at encrypt time, not startup |
-| SQLite DB file created with default permissions — no mode specified | `src/utils/db.ts` | File permissions not explicitly set; could be world-readable |
 | Health endpoint unauthenticated by default | `src/utils/healthServer.ts` | Exposes /health, /ready, /metrics publicly unless explicitly configured |
 
 ### Medium Severity
@@ -201,7 +204,7 @@
 | Issue | Location | Impact |
 |-------|----------|--------|
 | Worker crash detection disables plugin but no alerting/notification | `src/core/worker/workerHost.ts` | 5 crashes in 10 min window disables plugin; no operator notification |
-| Raw console.log/error/warn usage instead of structured logger | `7 files` | Found in: src/plugins/admin/events/guildBanAdd.ts (1 occurrences), src/plugins/admin/events/guildBanRemove.ts (1 occurrences), src/plugins/admin/events/messageDeleteBulk.ts (1 occurrences), src/plugins/moderation/events/guildMemberAdd.ts (8 occurrences), src/plugins/moderation/events/guildMemberRemove.ts (1 occurrences)...; should use pino logger from src/utils/logger.ts |
+| Raw console.log/error/warn usage instead of structured logger | `6 files` | Found in: src/plugins/admin/events/guildBanAdd.ts (1 occurrences), src/plugins/admin/events/guildBanRemove.ts (1 occurrences), src/plugins/admin/events/messageDeleteBulk.ts (1 occurrences), src/plugins/moderation/events/guildMemberAdd.ts (8 occurrences), src/plugins/moderation/events/guildMemberRemove.ts (1 occurrences)...; should use pino logger from src/utils/logger.ts |
 
 ---
 
@@ -239,19 +242,19 @@
 | File | Lines | Category |
 |------|-------|----------|
 | `src/utils/metrics.ts` | 940 | Utility |
+| `src/core/PluginManager.ts` | 747 | Core |
 | `src/types/shared.ts` | 681 | Types |
 | `src/utils/integrationPoller.ts` | 641 | Utility |
+| `src/core/pluginDownloader.ts` | 621 | Core |
 | `src/plugins/moderation/commands/case.ts` | 569 | Command |
 | `src/plugins/moderation/commands/blacklist.ts` | 537 | Command |
+| `src/index.ts` | 536 | Other |
 | `src/plugins/utility/commands/tag.ts` | 535 | Command |
-| `src/index.ts` | 501 | Other |
-| `src/core/pluginDownloader.ts` | 472 | Core |
-| `src/core/PluginManager.ts` | 470 | Core |
 | `src/types/cli.ts` | 460 | Types |
 | `src/utils/lruCache.ts` | 460 | Utility |
 | `src/plugins/interlink/plugin.ts` | 452 | Other |
 | `src/utils/transcriptGenerator.ts` | 449 | Utility |
-| `src/utils/encryption.ts` | 432 | Utility |
+| `src/core/worker/workerHost.ts` | 441 | Core |
 | `src/plugins/interlink/commands/interlink.ts` | 417 | Command |
 | `src/utils/commandValidator.ts` | 416 | Utility |
 

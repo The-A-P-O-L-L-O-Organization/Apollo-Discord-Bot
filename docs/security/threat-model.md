@@ -35,7 +35,7 @@ flowchart LR
         subgraph Infra["Shared Infrastructure"]
             R1[(Redis\nQueues / Locks / EventBus)]
             R2[(PostgreSQL /\nSQLite)]
-            R3[Socket /tmp/apollo.sock]
+            R3[Admin IPC /tmp/apollo.sock]
         end
     end
 
@@ -58,7 +58,7 @@ flowchart LR
     G4 -.->|Locks| R1
     R1 -->|Job Payloads| W1
     W1 -->|Execute| W2
-    W2 -->|RPC| R3
+    W2 -->|Host-mediated RPC| G2
     W1 -->|Results| R1
     G1 -->|Events| E1
     E1 -->|Protobuf| Peers[Other Apollo Instances]
@@ -73,9 +73,9 @@ flowchart LR
 | ID | Boundary | Description |
 |----|----------|-------------|
 | TB-01 | Discord API ↔ Gateway | Discord REST/WebSocket ingress, token handling, payload validation |
-| TB-02 | Gateway/Leader ↔ Redis | Queue jobs, leader locks, EventBus, fencing tokens |
-| TB-03 | Gateway ↔ Worker | BullMQ job payloads, HMAC verification, interaction revalidation |
-| TB-04 | Plugin Sandbox | Third-party plugin isolation, manifest verification, capabilities |
+| TB-02 | Gateway/Leader ↔ Redis | Queue jobs, leader leases, EventBus, atomic fencing tokens (owner+token) |
+| TB-03 | Gateway ↔ Worker | BullMQ job payloads, fail-closed HMAC + timestamp validation, interaction revalidation |
+| TB-04 | Plugin Sandbox | Third-party plugin process boundary, signed/install-record verification, host-authoritative RPC, fail-closed sandbox backend |
 | TB-05 | Interlink Relay ↔ Peers | Protobuf messages, per-group shared secrets, at-most-once delivery |
 | TB-06 | Webhook Ingress | GitHub HMAC, raw body preservation, signature verification |
 | TB-07 | External SaaS APIs | OpenAI, Twitch, YouTube, GitHub — auth, rate limits, data handling |
@@ -122,7 +122,7 @@ flowchart LR
 | Threat | STRIDE | Likelihood | Impact | Existing Mitigation | Residual Risk |
 |--------|--------|------------|--------|---------------------|---------------|
 | Queue job payload tampering | Tampering | Medium | High | HMAC-SHA256 on all queue payloads (QUEUE_HMAC_SECRET); worker revalidates (SECURITY.md §10,14) | Low |
-| Leader lock theft/race | Spoofing / Tampering | Medium | Critical | Redis SET NX PX + Lua release script; fencing tokens with monotonic counter; TTL heartbeat (src/gateway/leader.ts) | Low |
+| Leader lock theft/race | Spoofing / Tampering | Medium | Critical | Atomic Redis fenced leases (owner+token, monotonic token on acquire), renew/release owner+token checks, lease-loss demotion (src/gateway/fencing.ts, src/gateway/leader.ts, src/index.ts) | Low |
 | Fencing token replay | Spoofing | Low | High | Monotonic counter stored in Redis; worker checks token > last seen (src/gateway/leader.ts) | Low |
 | EventBus message injection | Spoofing / Tampering | Medium | Medium | EventBus internal only; no external producers; plugin.action naming convention | Low |
 | Redis connection hijack | Information Disclosure | Low | High | TLS for managed Redis; password auth; network policies (SECURITY.md §10) | Low |
@@ -326,3 +326,20 @@ The following are explicitly **not** modeled. Acceptance of these risks is docum
 - SEAL Security Alliance — community zero-trust framing for Discord bots
 
 ---
+## 2026-12-15 Refresh (Post-remediation Phases 0-5)
+
+This refresh records implementation status after the security remediation phases.
+
+### Corrections to previously implied/claimed controls
+
+- **Worker plugin IPC:** worker plugins use parent-mediated child-process RPC (`process.send`/host dispatcher), not Unix-socket RPC. The Unix socket is admin IPC.
+- **Sandboxing status:** process isolation + host-authoritative capability-validated RPC exists; **OS-enforced sandbox containment is not yet proven/implemented**. Sandbox backend is fail-closed by default and third-party plugins are blocked in production unless explicitly enabled after isolation controls are verified.
+- **Plugin integrity:** built-in plugins use source manifest verification (`plugin-manifest.json`). Installed third-party plugins use signed archive verification at install plus install-record hash re-verification before runtime load/reload.
+- **Leader election:** gateway leadership uses atomic owner+token fenced leases (acquire/renew/release scripts), not plain SET NX PX heartbeat claims.
+- **Queue jobs:** command queueing requires fail-closed HMAC secret and timestamp validation.
+
+### Residual risks (still open)
+
+- No proven OS-enforced worker sandbox (namespace/seccomp/container launcher) yet.
+- Real Redis/Testcontainers leader failover and full chaos coverage should continue to run in CI (job added in Phase 5).
+- Typecheck baseline was repaired in Phase 5; keep CI gate green to prevent regressions.

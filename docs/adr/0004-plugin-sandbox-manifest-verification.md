@@ -1,6 +1,6 @@
 # 0004: Plugin Sandbox with Manifest Verification
 
-> **Status:** Accepted
+> **Status:** Superseded by [0009](0009-plugin-sandbox-boundary.md) and [0010](0010-production-artifact-integrity.md)
 > **Date:** 2026-09-27
 > **Deciders:** Apollo maintainers
 > **Technical Story:** [Phase 5 Worker Sandbox Hardening](docs/superpowers/plans/2026-09-27-phase5-worker-sandbox-hardening.md), [Plugin Security Audit Fixes](docs/superpowers/plans/2026-10-08-plugin-security-audit-fixes.md)

@@ -148,7 +148,7 @@ Plugins access the bus through `this.busView` (`src/core/eventBus/pluginBusView.
 ```text
 Discord Gateway (WebSocket, single leader)
         |
-Gateway pod(s) -- leader election via Redis SET NX PX + fencing
+Gateway pod(s) -- leader election via atomic owner+token fenced Redis leases
         | enqueue (BullMQ, serialization in src/queue/)
 Worker pod(s) -- pull jobs, execute, reply via Discord REST
         |
@@ -238,7 +238,7 @@ pnpm dev
 | Dev sharding | `pnpm dev:shard` | `tsx src/shard.ts` |
 | Build | `pnpm build` | `tsc -p tsconfig.build.json` into `dist/` |
 | Deploy commands | `pnpm run deploy:commands` | Register slash commands via Discord REST |
-| Lint | `pnpm lint` | ESLint over `src/**/*.ts` |
+| Lint | `pnpm lint` | oxlint (type-aware) over `src/**/*.ts` |
 | Locale lint | `pnpm lint:locales` | Translation parity and placeholder checks |
 | Typecheck | `pnpm typecheck` | `tsc --noEmit` over test project |
 | Tests | `pnpm test` | Vitest run |
@@ -302,7 +302,7 @@ Apollo-Discord-Bot/
 ├── legal/                     TOS, privacy policy, legal notice
 ├── docker-compose.yml         Single-instance plus multi profile
 ├── Dockerfile / Dockerfile.prod
-├── eslint.config.js           Flat config, strict TypeScript rules
+├── .oxlintrc.json             oxlint config (type-aware lint)
 ├── vitest.config.ts
 ├── tsconfig.json / tsconfig.build.json / tsconfig.test.json
 └── plugin-manifest.json       SHA-256 plugin integrity manifest
@@ -338,7 +338,7 @@ export default {
 5. `onDisable` stops background work; `onUnload` releases EventBus handles
 6. `CommandSync` reconciles slash commands with Discord
 
-Third-party plugins install as signed archives, hash-pinned in `plugin-manifest.json`, and execute in worker sandboxes unless explicitly trusted.
+Built-in plugins are hash-pinned in `plugin-manifest.json` and verified at startup. Installed third-party plugins are verified as signed/trusted archives, recorded in an install record, re-verified before runtime load/reload, and run in child processes with host-authoritative RPC. Sandbox backend selection is fail-closed and OS-enforced containment is not yet proven; third-party plugins are blocked in production unless explicitly enabled after isolation controls are verified.
 
 ## Internationalization
 

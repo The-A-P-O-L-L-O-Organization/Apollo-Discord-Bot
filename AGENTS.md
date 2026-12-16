@@ -67,7 +67,7 @@ Do not rely on stale memory. JavaScript v2 paths such as `src/index.js`, `src/ha
 - **Auxiliary services:** Rust NSFW service and Go interlink relay under `services/interlink/`.
 - **Observability:** OpenTelemetry plus Prometheus metrics plus structured pino logs.
 - **Tests:** Vitest with TypeScript tests under `tests/**/*.test.ts`.
-- **Lint:** ESLint flat config in `eslint.config.js`.
+- **Lint:** oxlint (type-aware) via `pnpm lint` (`oxlint --type-aware --type-check`).
 - **Native builds:** `better-sqlite3` and related packages are allow-listed in `pnpm-workspace.yaml` and rebuilt in `postinstall`.
 
 ## 3. Entry Points and Run Modes
@@ -150,7 +150,7 @@ First-party plugins are: `admin`, `automod`, `integrations`, `interlink`, `moder
 
 Lifecycle order is `onLoad`, `onEnable`, `onDisable`, and `onUnload`. Keep transitions idempotent and reversible.
 
-Installed third-party plugins may run sandboxed in worker child processes through `src/core/worker/workerHost.ts` and `workerChild.ts`. Capability checks use `pluginManifest.ts`. Plugin commands must export a default object with either a SlashCommandBuilder `data` property or `name`, `description`, and `options`.
+Installed third-party plugins run in separate worker child processes through `src/core/worker/workerHost.ts` and `workerChild.ts` with host-authoritative RPC capability checks (`hostCallDispatcher.ts`, `pluginManifest.ts`). Sandbox backend selection is fail-closed by default; production third-party plugins are disabled unless explicitly enabled after real isolation controls are verified. Resource limits are configured/requested limits, not proof of OS-enforced containment. Plugin commands must export a default object with either a SlashCommandBuilder `data` property or `name`, `description`, and `options`.
 
 Socket RPC handlers use:
 
@@ -158,7 +158,7 @@ Socket RPC handlers use:
 manager.registerSocketHandler('namespace.action', handler);
 ```
 
-The socket defaults to `/tmp/apollo.sock` or `APOLLO_SOCKET_PATH`.
+Admin CLI socket defaults to `/tmp/apollo.sock` or `APOLLO_SOCKET_PATH`. Worker plugin IPC is parent-mediated child-process RPC (not a Unix socket).
 
 Regenerate integrity data with `pnpm manifest` after plugin source changes and keep manifest updates in focused commits. Never bypass verification with `ALLOW_UNVERIFIED_PLUGINS=1` except for explicitly local development.
 
@@ -322,7 +322,7 @@ Do not run verification after every edit. Complete the intended change, then run
 ## 21. Gotchas and Prohibited Actions
 
 - `src/data/` is gitignored runtime state. Do not commit it.
-- `tests/mocks/` is ESLint-ignored. Mock files do not need to pass source lint.
+- `tests/mocks/` are test fixtures; source lint/type rules may not apply the same way as runtime code.
 - `src/handlers/` is excluded from coverage because it is legacy or generated; do not treat its absence as a missing feature.
 - `pnpm rebuild better-sqlite3` runs in `postinstall`; native binding failures usually mean a toolchain or architecture issue.
 - Plugin commands must export a default object with `data` or `name`, `description`, and `options`, or `scripts/deploy-commands.ts` will ignore them.

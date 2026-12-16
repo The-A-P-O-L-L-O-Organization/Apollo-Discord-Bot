@@ -1,29 +1,30 @@
 # src/gateway/codemap.md
 
 ## Responsibility
-Elects a single gateway leader with Redis fencing so only the leader connects to Discord and runs schedulers. Followers stay idle until failover.
+Elects a single gateway leader with atomic Redis fenced leases so only the leader connects to Discord and runs schedulers. Followers stay idle until failover.
 
 ## Files
 
 | File | Purpose |
 |------|---------|
-| `leader.ts` | Leader lock acquire, release, and heartbeat with global, per-shard, and hybrid modes. |
-| `fencing.ts` | FencingTokenManager minting monotonic tokens via atomic Lua scripts. |
+| `leader.ts` | Global/shard leader lease acquire APIs (`acquireGlobalLeaderLease`, `acquireShardLeaderLease`). |
+| `fencing.ts` | Atomic owner+token fenced lease manager (acquire/renew/release scripts, heartbeat, lease-loss callback). |
 
 No subdirectories; both modules are top-level files in `src/gateway/`.
 
 ## Design
-- `leader.ts`: `tryAcquireLock` (`SET key podId PX ttl NX`), `releaseLock` (Lua compare-and-delete so only the owner deletes), `startHeartbeat` (refresh every `ttlMs / 3`), `stopHeartbeat`, `acquireGlobalLock`, `acquireShardLock`. Constants `LeaderElectionMode` (`GLOBAL`, `PER_SHARD`, `HYBRID`), `GLOBAL_LEADER_LOCK_KEY` (`apollo:gateway:leader:global`), `FENCING_COUNTER_KEY`, `shardLockKey(shardId)`. Default TTL 10 seconds.
-- `fencing.ts`: `FencingTokenManager` with atomic Lua scripts (`ACQUIRE_LOCK_SCRIPT`, `RELEASE_LOCK_SCRIPT`, heartbeat script) that mint monotonically increasing fencing tokens from a Redis counter so stale leaders cannot overwrite newer scheduler or queue work.
-- Patterns: Leader Election (single gateway owner via `SET NX PX` lock plus heartbeat), Fencing Token (monotonic tokens rejecting stale leaders), Distributed Lock (Lua compare-and-delete release and heartbeat refresh).
+- `fencing.ts`: `FencingTokenManager` uses atomic Lua scripts for acquire, renew/heartbeat, and release. Acquire increments a monotonic fencing counter only on successful lock acquisition and stores `{ podId, token }` in the lock key. Renew/release succeed only when owner+token match. Heartbeat reports lease loss via callback.
+- `leader.ts`: builds lease managers per global/shard scope and exposes acquire helpers returning a lease handle (`token`, `release`, fencing verification helpers). Lock keys are `apollo:gateway:leader:global` and per-shard keys.
+- Patterns: Leader Election (single gateway owner), Fencing Token (monotonic owner+token lease), Fail-Closed Demotion (lease loss triggers cleanup/exit path in caller).
 
 ## Flow
 1. `RUN_MODE=gateway` startup builds a unique `podId` and reads leader-election config.
-2. Pod calls `tryAcquireLock` (global key, or per-shard keys in `PER_SHARD` mode).
-3. Winner starts the heartbeat, connects the discord.js client, and starts schedulers (reminders, polls, giveaways, SLA checks, analytics aggregation, NSFW polling, translation polling, transcript and utility cleanup).
-4. Losers retry with backoff and remain followers without Discord connections or schedulers.
-5. On shutdown or lock loss the leader calls `releaseLock` and `stopHeartbeat`; a follower then wins the next acquisition after a brief failover window.
+2. Pod attempts to acquire a fenced global/shard lease via atomic Redis script.
+3. Winner starts heartbeat/lease monitoring, connects discord.js client, and starts schedulers (with lock coordination where required).
+4. Losers retry and remain followers without Discord connections or schedulers.
+5. On lease loss or shutdown, leader releases/loses lease and the process demotes/cleans up (fail-closed) so a follower can acquire after failover window.
 
 ## Integration
-- Depends on `ioredis` standalone or cluster clients from `src/utils/redis.ts` and `src/utils/redisCluster.ts`, `src/utils/logger.ts`, `src/types/gateway.ts`.
-- Consumed by `src/index.ts`, `src/shard.ts`, and `RUN_MODE=gateway` startup. Scheduler modules must wrap recurring work in `withLock` from `src/utils/lock.ts` so only one pod executes even across failover retries.
+- Depends on `ioredis` client from `src/utils/redisCluster.ts`, `src/utils/logger.ts`.
+- Consumed by `src/index.ts` and gateway startup. `src/index.ts` wires lease-loss callback to cleanup/demotion.
+- Scheduler modules must still wrap recurring work in `withLock` from `src/utils/lock.ts` for idempotent single-execution.

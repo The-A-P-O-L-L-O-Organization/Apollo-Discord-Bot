@@ -43,7 +43,7 @@ For bugs, include expected versus actual behavior, reproduction commands, releva
 - Git
 - Docker and Docker Compose for infrastructure-dependent work
 - Optional: Rust 1.100.1 for NSFW components, Go 1.27.5 for `services/interlink`, `buf` plus `protoc` for protobuf regeneration
-- Recommended: VS Code with TypeScript, ESLint, and Vitest extensions
+- Recommended: VS Code with TypeScript, oxlint, and Vitest extensions
 
 ### Setup
 
@@ -74,7 +74,7 @@ pnpm dev                 # Gateway with live reload
 RUN_MODE=worker pnpm dev:worker
 pnpm test                # Full Vitest suite
 pnpm test:watch          # Watch mode
-pnpm lint                # ESLint over src/**/*.ts
+pnpm lint                # oxlint (type-aware) over src/**/*.ts
 pnpm typecheck           # Strict TypeScript check
 pnpm lint:locales        # Translation parity gate
 pnpm build               # Emit dist/
@@ -145,7 +145,7 @@ Commit guidance:
 
 ## 5. TypeScript and Style Rules
 
-Apollo uses strict TypeScript with type-checked ESLint. The gates are non-negotiable.
+Apollo uses strict TypeScript with type-aware oxlint. The gates are non-negotiable.
 
 ### Language rules
 
@@ -170,7 +170,7 @@ Apollo uses strict TypeScript with type-checked ESLint. The gates are non-negoti
 
 ### Logging
 
-- Do not use raw `console.log`; ESLint warns on `console`.
+- Do not use raw `console.log`; lint rules flag `console`.
 - Use `createLogger({ component: 'your-area' })`.
 - Use text tags such as `[SUCCESS]`, `[ERROR]`, `[INFO]`, `[WARN]`, `[SECURITY]`.
 - Never log tokens, secrets, encryption keys, full interaction payloads, message content beyond operational need, or personal data.
