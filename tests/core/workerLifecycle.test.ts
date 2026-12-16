@@ -20,7 +20,6 @@ import type { TypedClient as ManagerClient } from '../../src/core/PluginManager.
 
 type RunChildOptions = Parameters<typeof runChild>[0];
 
-const TEST_SECRET = 'worker-lifecycle-test-secret';
 const PLUGIN_ID = 'lifecycle';
 const PLUGIN_DIR = join(process.cwd(), 'data', 'plugins', 'lifecycle');
 

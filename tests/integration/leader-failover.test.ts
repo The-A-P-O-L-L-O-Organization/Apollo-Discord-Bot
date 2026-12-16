@@ -3,7 +3,7 @@ import { RedisContainer } from '@testcontainers/redis';
 import type { StartedRedisContainer } from '@testcontainers/redis';
 import Redis from 'ioredis';
 import type { Redis as RedisType } from 'ioredis';
-import { acquireGlobalLeaderLease, FENCING_COUNTER_KEY, GLOBAL_LEADER_LOCK_KEY } from '../../src/gateway/leader.js';
+import { acquireGlobalLeaderLease, FENCING_COUNTER_KEY } from '../../src/gateway/leader.js';
 import type { RedisClient } from '../../src/utils/redisCluster.js';
 
 const _Redis = Redis as unknown as new (options?: unknown) => RedisType;

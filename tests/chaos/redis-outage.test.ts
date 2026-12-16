@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { acquireGlobalLeaderLease, FENCING_COUNTER_KEY, GLOBAL_LEADER_LOCK_KEY } from '../../src/gateway/leader.js';
-import { FencingTokenManager } from '../../src/gateway/fencing.js';
 import { acquireLock, releaseLock } from '../../src/utils/lock.js';
 import { EventBusImpl } from '../../src/core/EventBus.js';
 import type { RedisClient } from '../../src/utils/redisCluster.js';

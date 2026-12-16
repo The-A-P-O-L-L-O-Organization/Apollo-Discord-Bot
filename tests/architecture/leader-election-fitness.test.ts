@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { FencingTokenManager } from '../../src/gateway/fencing.js';
 import { acquireGlobalLeaderLease, defaultLeaderElectionConfig, type LeaderRedis } from '../../src/gateway/leader.js';
 import type { RedisClient } from '../../src/utils/redisCluster.js';
 

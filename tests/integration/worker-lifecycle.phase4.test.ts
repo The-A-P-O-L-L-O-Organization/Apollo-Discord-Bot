@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { cpSync, mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -8,7 +8,6 @@ import { WorkerPluginProxy } from '../../src/core/WorkerPluginProxy.js';
 import { writeInstallRecord } from '../../src/core/pluginInstallRecord.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const sourceFixtureDir = join(__dirname, '../fixtures/worker-plugins/demo');
 
 function hash(content: string): string {
     return createHash('sha256').update(content).digest('hex');
@@ -226,7 +225,7 @@ describe('Phase 4 PluginManager real worker lifecycle', () => {
         expect(manager.getPluginState(pluginId)).toBe('disabled');
 
         // stale handler should not be invokable via manager state (dispatch guard uses isEnabled/plugin.enabled)
-        const stale = cmd;
+        expect(cmd).toBeTruthy();
         const pluginAfterDisable = manager.getPlugin(pluginId) as any;
         expect(pluginAfterDisable?.enabled).toBe(false);
 

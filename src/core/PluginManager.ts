@@ -174,8 +174,6 @@ export default class PluginManager {
         const directory: string = paths.core;
         const enabledArray: string[] = (Array.isArray(enabled) ? enabled : [enabled]).filter(id => !disabledConfigured.has(id));
         this._rebuildInstalledPlugins();
-        const installedKeys = [...this.installedPlugins.keys()];
-        const additionalIds = installedKeys.filter(id => !enabledArray.includes(id) && !disabledConfigured.has(id) && enabledArray.includes(id));
         const allIds: string[] = [...enabledArray];
 
         const loadPromises = allIds.map(id => {

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { probeBwrap } from '../../src/core/worker/sandboxBackend.js';
 import { buildBwrapArgs } from '../../src/core/worker/sandboxLauncher.js';
