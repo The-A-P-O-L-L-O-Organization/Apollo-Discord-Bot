@@ -16,7 +16,7 @@ overrides:
   minimatch: ^11.0.1
   cross-spawn: 7.0.5
   tar: ^7.5.11
-  vite: ^8.2.4
+  vite: 8.3.7
   ws: 8.23.1
   adm-zip: ^0.6.1
   qs: ^6.16.0
