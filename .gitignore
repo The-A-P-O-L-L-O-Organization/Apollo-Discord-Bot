@@ -59,3 +59,6 @@ target/
 # Generated protobuf (Go runtime)
 gen/
 .cybedefend/
+
+# compiled sandbox helper
+bin/sandbox-helper

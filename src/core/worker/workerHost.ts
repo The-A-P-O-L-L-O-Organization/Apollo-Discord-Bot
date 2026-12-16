@@ -1,4 +1,4 @@
-import { fork, type ChildProcess } from 'node:child_process';
+import { fork, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
@@ -11,6 +11,7 @@ import { setupCgroup, attachToCgroup, cleanupCgroup } from './cgroupManager.js';
 import { assertValidPluginId, assertContainedPath } from '../pluginIdentity.js';
 import { readInstallRecord, verifyInstalledPlugin } from '../pluginInstallRecord.js';
 import { resolveSandboxBackend } from './sandboxBackend.js';
+import { launchSandboxedWorker } from './sandboxLauncher.js';
 import { dispatchHostCall, type HostCallHandlerDeps } from './hostCallDispatcher.js';
 
 export type ForkFunction = typeof fork;
@@ -246,16 +247,27 @@ export class WorkerHost extends EventEmitter {
         const safeEnv = buildSafeEnv(process.env);
         const base = path.join(path.dirname(fileURLToPath(import.meta.url)), 'workerChild');
         const workerChildPath = existsSync(`${base}.js`) ? `${base}.js` : `${base}.ts`;
-        const child = this._fork(workerChildPath, [], {
-            env: {
-                ...safeEnv,
-                PLUGIN_ID: safePluginId,
-                PLUGIN_DIR: pluginDir,
-                PLUGIN_CAPABILITIES: JSON.stringify(granted)
-            },
-            stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
-            execArgv
-        });
+        const childEnv = {
+            ...safeEnv,
+            PLUGIN_ID: safePluginId,
+            PLUGIN_DIR: pluginDir,
+            PLUGIN_CAPABILITIES: JSON.stringify(granted)
+        };
+        const child = sandbox.backend === 'bwrap'
+            ? launchSandboxedWorker({
+                backend: 'bwrap',
+                pluginId: safePluginId,
+                pluginDir,
+                workerChildPath,
+                execArgv,
+                env: childEnv,
+                networkIsolation: sandbox.details?.['networkIsolation'] !== false
+            }).child
+            : this._fork(workerChildPath, [], {
+                env: childEnv,
+                stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
+                execArgv
+            });
 
         if (cgroupPath && child.pid) {
             await attachToCgroup(cgroupPath, child.pid);

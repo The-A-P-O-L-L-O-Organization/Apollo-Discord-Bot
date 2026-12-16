@@ -16,7 +16,7 @@ Current implementation facts:
 - The host is authoritative for privileged operations (`api:sendMessage`, `api:getOwnConfig`, `api:setOwnConfig`, `api:commandReply`, `api:i18n`) via allowlist + zod schema validation + plugin/worker binding (`src/core/worker/hostCallDispatcher.ts`).
 - Worker child processes do not receive queue/capability infrastructure secrets as a generic host-secret boundary; host-side dispatch performs authorized actions.
 - Resource limits are configured/requested (`memoryMB`/`cpuPercent`/Node max-old-space-size, optional cgroup helpers) but are not, by themselves, proof of OS-enforced containment.
-- Sandbox backend selection is fail-closed (`src/core/worker/sandboxBackend.ts`): default `none` blocks third-party worker startup; explicit local non-production `process` opt-in is allowed only with `APOLLO_WORKER_SANDBOX=process` and `ALLOW_UNSAFE_WORKER_SANDBOX=1`. Production also blocks third-party plugins unless explicitly enabled after isolation controls are verified.
+- Sandbox backend selection is fail-closed (`src/core/worker/sandboxBackend.ts`): default `none` blocks third-party worker startup. `bwrap` provides OS-enforced Linux isolation (mount/pid/ipc/uts namespaces, read-only root remount, masked `.env*`/`data/`, optional network namespace isolation) and is probed before use. `process` is explicit local non-production opt-in only with `APOLLO_WORKER_SANDBOX=process` and `ALLOW_UNSAFE_WORKER_SANDBOX=1`. Production also blocks third-party plugins unless explicitly enabled after isolation controls are verified.
 
 ## Decision
 
