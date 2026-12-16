@@ -240,7 +240,7 @@ describe.skipIf(!CHAOS_ENABLED)('chaos: redis outage', () => {
         expect(initial).not.toBeNull();
 
         redis.available = false;
-        let electionDuringOutage: unknown = 'ok';
+        let electionDuringOutage: unknown;
         try {
             electionDuringOutage = await acquireGlobalLeaderLease(client, 'pod-b', 5000);
         } catch {
