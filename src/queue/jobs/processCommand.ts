@@ -289,9 +289,10 @@ async function importCommandModule(commandName: string, pluginId: string | null)
     }
 
     const cwd = process.cwd();
+    // Never import installed third-party plugin code in-process from data/plugins.
+    // Worker-backed plugin commands must execute through the worker proxy boundary.
     const baseDirs = [
-        pluginId ? path.join(cwd, 'src/plugins', pluginId) : '',
-        pluginId ? path.join(cwd, 'data/plugins', pluginId) : ''
+        pluginId ? path.join(cwd, 'src/plugins', pluginId) : ''
     ].filter(Boolean);
 
     for (const baseDir of baseDirs) {

@@ -109,6 +109,7 @@ export class WorkerHost extends EventEmitter {
     private _healthySince: Map<string, number>;
     private _pluginDirs: Map<string, string>;
     private _generations: Map<string, number>;
+    private _intentionalStops: Set<string>;
     private _hostCallDeps?: HostCallHandlerDeps;
     private _hostCallTimeoutMs: number;
 
@@ -127,6 +128,7 @@ export class WorkerHost extends EventEmitter {
         this._healthySince = new Map();
         this._pluginDirs = new Map();
         this._generations = new Map();
+        this._intentionalStops = new Set();
         this._hostCallDeps = opts.hostCallDeps;
         this._hostCallTimeoutMs = clampInt(opts.hostCallTimeoutMs, 100, 30_000, 10_000);
     }
@@ -242,7 +244,8 @@ export class WorkerHost extends EventEmitter {
         const memMB = limits.memoryMB;
         const execArgv = ['--import=tsx', `--max-old-space-size=${memMB}`];
         const safeEnv = buildSafeEnv(process.env);
-        const workerChildPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'workerChild.js');
+        const base = path.join(path.dirname(fileURLToPath(import.meta.url)), 'workerChild');
+        const workerChildPath = existsSync(`${base}.js`) ? `${base}.js` : `${base}.ts`;
         const child = this._fork(workerChildPath, [], {
             env: {
                 ...safeEnv,
@@ -372,6 +375,11 @@ export class WorkerHost extends EventEmitter {
         if (cgroupPath) {
             await cleanupCgroup(cgroupPath);
         }
+        const intentionalKey = `${pluginId}:${generation}`;
+        if (this._intentionalStops.has(intentionalKey)) {
+            this._intentionalStops.delete(intentionalKey);
+            return;
+        }
         const currentGeneration = this._generations.get(pluginId);
         if (currentGeneration !== generation) {
             return;
@@ -396,10 +404,13 @@ export class WorkerHost extends EventEmitter {
         }
     }
 
-    terminateWorker(pluginId: string): boolean {
+    terminateWorker(pluginId: string, reason: 'intentional' | 'crash' = 'intentional'): boolean {
         const worker = this._workers.get(pluginId);
         if (!worker) {
             return false;
+        }
+        if (reason === 'intentional') {
+            this._intentionalStops.add(`${pluginId}:${worker.generation}`);
         }
         this._workers.delete(pluginId);
         try {

@@ -35,6 +35,7 @@ export interface ParsedPluginManifest {
     id: string;
     name: string;
     capabilities: string[];
+    dependencies: string[];
 }
 
 export interface ParsePluginManifestOptions {
@@ -54,7 +55,11 @@ export async function parsePluginManifest({ dir, readFile: readFileImpl = readFi
     const capabilities = normalizeCapabilities(manifest['capabilities']);
     const manifestId = manifest['id'] as string;
     const manifestName = (manifest['name'] ?? manifest['id']) as string;
-    return { id: manifestId, name: manifestName, capabilities };
+    const depsRaw = manifest['dependencies'];
+    const dependencies = Array.isArray(depsRaw)
+        ? depsRaw.filter((d): d is string => typeof d === 'string' && d.length > 0)
+        : [];
+    return { id: manifestId, name: manifestName, capabilities, dependencies };
 }
 
 export interface ArchiveManifest {

@@ -232,6 +232,15 @@ async function handleInteraction(interaction: Interaction): Promise<void> {
         return;
     }
 
+    const commandPluginId = (command as unknown as { pluginId?: unknown }).pluginId;
+    if (typeof commandPluginId === 'string' && commandPluginId.length > 0) {
+        const owningPlugin = pluginManager.plugins.get(commandPluginId) as { enabled?: boolean } | undefined;
+        if (!owningPlugin?.enabled) {
+            logger.warn(`[WARN] Command /${interaction.commandName} blocked because plugin ${commandPluginId} is disabled`);
+            return;
+        }
+    }
+
     const shouldQueue = config.queue.enabled && command.canQueue !== false;
 
     if (shouldQueue) {

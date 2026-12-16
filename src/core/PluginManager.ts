@@ -1,5 +1,5 @@
 import { logger } from '../utils/logger.js';
-import { readdirSync, existsSync, rmSync } from 'fs';
+import { readdirSync, existsSync, rmSync, readFileSync } from 'fs';
 import path from 'path';
 import { verifyPluginManifest } from '../utils/manifest.js';
 import { WorkerHost } from './worker/workerHost.js';
@@ -36,11 +36,17 @@ const ALL_PLUGIN_CAPABILITIES = [
     'api:i18n'
 ];
 
+type PluginRuntimeState = 'discovered' | 'verified' | 'loaded' | 'starting' | 'active' | 'disabling' | 'disabled' | 'failed';
+
 interface PluginInfo {
     origin: 'built-in' | 'installed';
     dir: string;
     worker?: { granted: string[] };
     proxy?: WorkerPluginProxy;
+    commandNames?: string[];
+    userDisabled?: boolean;
+    dependencies?: string[];
+    state?: PluginRuntimeState;
 }
 
 export interface PluginConstructor {
@@ -76,6 +82,9 @@ export default class PluginManager {
     private _reloader: PluginReloader;
     private _builtinLoader = new BuiltinPluginLoader();
 
+    private _restartTimers: Map<string, NodeJS.Timeout>;
+    private _pluginStates: Map<string, PluginRuntimeState>;
+
     constructor(client: TypedClient, bus: EventBusImpl) {
         this.client = client;
         this.bus = bus;
@@ -85,6 +94,8 @@ export default class PluginManager {
         this.config = null;
         this.workerHost = new WorkerHost();
         this._capabilityIndex = new Map();
+        this._restartTimers = new Map();
+        this._pluginStates = new Map();
 
         // Initialize modular components - using type assertions to satisfy structural typing
         this._loader = new PluginLoader({ workerHost: this.workerHost as unknown as { startPlugin: (opts: { pluginId: string; dir: string; capabilities: string[]; manifest: unknown }) => Promise<{ child: unknown; granted: string[]; manifest: unknown }>; terminateWorker: (id: string) => boolean; isDisabled: (id: string) => boolean }, eventBus: this.bus });
@@ -92,6 +103,14 @@ export default class PluginManager {
         this._enabler = new PluginEnabler({ workerHost: this.workerHost as unknown as { startPlugin: (opts: { pluginId: string; dir: string; capabilities: string[]; manifest: unknown }) => Promise<{ child: unknown; granted: string[]; manifest: unknown }>; terminateWorker: (id: string) => boolean; isDisabled: (id: string) => boolean }, eventBus: this.bus, commandSync: this._commandSync });
         this._disabler = new PluginDisabler({ workerHost: this.workerHost, eventBus: this.bus });
         this._reloader = new PluginReloader({ loader: this._loader, disabler: this._disabler, enabler: this._enabler });
+        this.workerHost.onPluginDisabled = (pluginId: string) => {
+            void this.disablePlugin(pluginId).catch((err) => {
+                logger.error({ err, pluginId, msg: '[PluginManager] Failed to disable crash-threshold plugin' });
+            });
+        };
+        this.workerHost.on('crash', ({ pluginId }: { pluginId: string }) => {
+            this.scheduleWorkerRestart(pluginId);
+        });
         this.workerHost.setHostCallDeps({
             sendMessage: async ({ channelId, content, embeds, replyToMessageId }) => {
                 const channel = await this.client.channels.fetch(channelId);
@@ -143,15 +162,17 @@ export default class PluginManager {
         }
         this.config = config;
         const enabled = config.plugins.enabled;
+        const disabledConfigured = new Set((config.plugins as unknown as { disabled?: string[] }).disabled ?? []);
+        const disabledState = await this.getDisabledPluginState();
+        for (const id of disabledState) disabledConfigured.add(id);
         const paths = config.plugins.paths;
         const directory: string = paths.core;
-        const enabledArray: string[] = Array.isArray(enabled) ? enabled : [enabled];
+        const enabledArray: string[] = (Array.isArray(enabled) ? enabled : [enabled]).filter(id => !disabledConfigured.has(id));
         this._rebuildInstalledPlugins();
         const installedKeys = [...this.installedPlugins.keys()];
-        const additionalIds = installedKeys.filter(id => !enabledArray.includes(id));
-        const allIds: string[] = [...enabledArray, ...additionalIds];
+        const additionalIds = installedKeys.filter(id => !enabledArray.includes(id) && !disabledConfigured.has(id) && enabledArray.includes(id));
+        const allIds: string[] = [...enabledArray];
 
-        // Installed plugins start in sandboxed workers; built-ins load in-process
         const loadPromises = allIds.map(id => {
             const installed = this.installedPlugins.get(id);
             if (installed !== undefined) {
@@ -161,10 +182,50 @@ export default class PluginManager {
         });
         await Promise.all(loadPromises);
 
-        // Enable in dependency order with parallelization for independent plugins
         const sorted = this._sortByDependencies(allIds);
-        await this._enablePluginsParallel(sorted);
+        await this._enablePluginsParallel(sorted.filter(id => !disabledConfigured.has(id)));
         await this._syncDiscordCommands();
+    }
+
+    private async getDisabledPluginState(): Promise<string[]> {
+        try {
+            const store = await getData('plugin_disabled_state');
+            const ids = (store && typeof store === 'object') ? (store as Record<string, unknown>)['ids'] : undefined;
+            return Array.isArray(ids) ? ids.filter((v): v is string => typeof v === 'string') : [];
+        } catch {
+            return [];
+        }
+    }
+
+    private async setPluginDisabledState(pluginId: string, disabled: boolean): Promise<void> {
+        const current = new Set(await this.getDisabledPluginState());
+        if (disabled) current.add(pluginId); else current.delete(pluginId);
+        await setData('plugin_disabled_state', { ids: [...current] });
+    }
+
+    private scheduleWorkerRestart(pluginId: string): void {
+        if (this.workerHost.isDisabled(pluginId)) return;
+        const info = this.installedPlugins.get(pluginId);
+        if (!info || info.origin !== 'installed' || info.userDisabled) return;
+        if (this._restartTimers.has(pluginId)) return;
+        const delay = this.workerHost.getBackoffMs(pluginId);
+        const timer = setTimeout(() => {
+            void (async () => {
+                this._restartTimers.delete(pluginId);
+                const current = this.installedPlugins.get(pluginId);
+                if (this.workerHost.isDisabled(pluginId) || !current || current.userDisabled) return;
+                try {
+                    logger.warn({ pluginId, delay, msg: '[PluginManager] Restarting crashed worker plugin' });
+                    await this.reloadPlugin(pluginId);
+                    this.workerHost.clearCrashHistory(pluginId);
+                } catch (err) {
+                    logger.error({ err, pluginId, msg: '[PluginManager] Worker restart failed' });
+                    this.scheduleWorkerRestart(pluginId);
+                }
+            })();
+        }, delay);
+        if (typeof timer.unref === 'function') timer.unref();
+        this._restartTimers.set(pluginId, timer);
     }
 
     /**
@@ -191,16 +252,36 @@ export default class PluginManager {
         const entries = readdirSync(optionalDir);
         for (const entry of entries) {
             if (!this.installedPlugins.has(entry) && existsSync(path.join(optionalDir, entry, 'plugin.json')) && existsSync(path.join(optionalDir, entry, 'plugin.js'))) {
+                let dependencies: string[] = [];
+                try {
+                    const raw = JSON.parse(readFileSync(path.join(optionalDir, entry, 'plugin.json'), 'utf8')) as Record<string, unknown>;
+                    const deps = raw['dependencies'];
+                    if (Array.isArray(deps)) dependencies = deps.filter((d): d is string => typeof d === 'string');
+                } catch {
+                    dependencies = [];
+                }
                 this.installedPlugins.set(entry, {
                     origin: 'installed',
-                    dir: path.join(optionalDir, entry)
+                    dir: path.join(optionalDir, entry),
+                    dependencies
                 });
             }
         }
     }
 
+    private getPluginDependencies(id: string): string[] {
+        const reg = this._pluginRegistry.get(id);
+        if (reg?.dependencies?.length) return reg.dependencies;
+        const plugin = this.plugins.get(id);
+        const ctorDeps = (plugin?.constructor as unknown as { dependencies?: string[] } | undefined)?.dependencies;
+        if (Array.isArray(ctorDeps) && ctorDeps.length > 0) return ctorDeps;
+        const info = this.installedPlugins.get(id);
+        if (info?.dependencies?.length) return info.dependencies;
+        return [];
+    }
+
     _sortByDependencies(ids: string[]): string[] {
-        return sortByDependencies(ids, id => this._pluginRegistry.get(id)?.dependencies ?? []);
+        return sortByDependencies(ids, id => this.getPluginDependencies(id));
     }
 
     async _syncDiscordCommands(changedPluginId: string | null = null): Promise<void> {
@@ -295,9 +376,46 @@ export default class PluginManager {
         const plugin = this.plugins.get(id);
         if (!plugin) { throw new Error(`Plugin ${id} not loaded`); }
         if (plugin.enabled) { return; }
+        this.setPluginState(id, 'starting');
 
-        const PluginClass = (plugin.constructor as unknown as PluginConstructor);
-        for (const depId of PluginClass.dependencies) {
+        const info = this.installedPlugins.get(id);
+        if (info?.origin === 'installed') {
+            const proxy = plugin as unknown as WorkerPluginProxy;
+            if (this.workerHost.isDisabled(id)) {
+                this.workerHost.clearDisabled(id);
+                this.workerHost.clearCrashHistory(id);
+            }
+            if (!this.workerHost.getWorker(id)) {
+                const { verifyInstalledPlugin } = await import('./pluginInstallRecord.js');
+                const verification = verifyInstalledPlugin(info.dir, path.dirname(info.dir), id);
+                if (!verification.ok) {
+                    throw new Error(`Installed plugin integrity verification failed for ${id}: ${verification.errors.join('; ')}`);
+                }
+                const manifest = await parsePluginManifest({ dir: info.dir });
+                const worker = await this.workerHost.startPlugin({ pluginId: id, dir: info.dir, capabilities: ALL_PLUGIN_CAPABILITIES, manifest: manifest as unknown as { id?: string; resourceLimits?: { memoryMB?: number; cpuPercent?: number }; capabilities?: string[]; [key: string]: unknown } });
+                if (!worker) {
+                    throw new Error(`Worker was not started for plugin ${id}`);
+                }
+                await this.waitForWorkerReady(id);
+                info.worker = worker;
+            }
+            await proxy.onEnable();
+            (plugin as unknown as { enabled: boolean }).enabled = true;
+            await proxy.getCommands();
+            info.commandNames = this.registerWorkerCommands(id, proxy);
+            for (const cap of info.worker?.granted ?? []) {
+                if (!this._capabilityIndex.has(cap)) this._capabilityIndex.set(cap, new Set());
+                this._capabilityIndex.get(cap)!.add(id);
+            }
+            info.userDisabled = false;
+            await this.setPluginDisabledState(id, false).catch(() => undefined);
+            this.setPluginState(id, 'active');
+            await this._syncDiscordCommands();
+            return;
+        }
+
+        const deps = this.getPluginDependencies(id);
+        for (const depId of deps) {
             const dep = this.plugins.get(depId);
             if (!dep?.enabled) {
                 throw new Error(`Dependency ${depId} not enabled for plugin ${id}`);
@@ -306,47 +424,55 @@ export default class PluginManager {
 
         this.bus.removeAll(id);
         const loaded = this._loader.getLoadedPlugin(id);
-        const manifest = loaded?.manifest ?? { id, name: id, capabilities: [] };
+        const manifest = loaded?.manifest ?? { id, name: id, capabilities: [], dependencies: [] };
 
         await this._enabler.enable(id, plugin, manifest);
         plugin.enabled = true;
-
-        // Update capability index for installed plugins with workers
-        const info = this.installedPlugins.get(id);
-        if (info?.origin === 'installed' && info.worker) {
-            for (const cap of info.worker.granted) {
-                if (!this._capabilityIndex.has(cap)) {
-                    this._capabilityIndex.set(cap, new Set());
-                }
-                this._capabilityIndex.get(cap)!.add(id);
-            }
-        }
+        this.setPluginState(id, 'active');
+        await this.setPluginDisabledState(id, false).catch(() => undefined);
     }
 
     async disablePlugin(id: string): Promise<void> {
         const plugin = this.plugins.get(id);
         if (!plugin) { throw new Error(`Plugin ${id} not loaded`); }
         if (!plugin.enabled) { return; }
+        this.setPluginState(id, 'disabling');
+        const restartTimer = this._restartTimers?.get(id);
+        if (restartTimer) { clearTimeout(restartTimer); this._restartTimers?.delete(id); }
 
-        // For built-in plugins, we still need to call onDisable and remove events
+        this.unregisterPluginCommands(id);
         await this._disabler.disable(id, plugin);
         this.bus.viewFor(id)?.dispose();
         this.bus.removeAll(id);
         plugin.enabled = false;
 
-        // Remove from capability index
         const info = this.installedPlugins.get(id);
+        if (info) info.userDisabled = true;
         if (info?.origin === 'installed' && info.worker) {
             for (const cap of info.worker.granted) {
                 this._capabilityIndex.get(cap)?.delete(id);
             }
         }
+        await this.setPluginDisabledState(id, true).catch(() => undefined);
+        this.setPluginState(id, 'disabled');
+        await this._syncDiscordCommands();
     }
 
     async reloadPlugin(id: string): Promise<void> {
         const info = this.installedPlugins.get(id);
         if (info?.origin === 'installed') {
-            await this.disablePlugin(id);
+            const plugin = this.plugins.get(id);
+            if (plugin?.enabled) {
+                this.setPluginState(id, 'disabling');
+                this.unregisterPluginCommands(id);
+                await this._disabler.disable(id, plugin).catch(() => undefined);
+                this.bus.viewFor(id)?.dispose();
+                this.bus.removeAll(id);
+                (plugin as unknown as { enabled: boolean }).enabled = false;
+                this.setPluginState(id, 'disabled');
+            }
+            const restartTimer = this._restartTimers?.get(id);
+            if (restartTimer) { clearTimeout(restartTimer); this._restartTimers?.delete(id); }
             this.workerHost.terminateWorker(id);
             this.plugins.delete(id);
             this._pluginRegistry.delete(id);
@@ -355,7 +481,6 @@ export default class PluginManager {
             return;
         }
         const result = await this._reloader.reload(id, './src/plugins', this.client as unknown as ApolloClient, this);
-        // Update the plugins map with the new plugin instance
         this.plugins.set(id, result.plugin);
         await this._syncDiscordCommands(id);
     }
@@ -404,6 +529,75 @@ export default class PluginManager {
         logger.info({ msg: `[PluginManager] Successfully installed plugin ${id}` });
     }
 
+    private getCommandName(command: unknown): string | null {
+        if (!command || typeof command !== 'object') return null;
+        const record = command as Record<string, unknown>;
+        if (typeof record['name'] === 'string' && record['name'].length > 0) return record['name'];
+        const data = record['data'] as { name?: unknown } | undefined;
+        if (data && typeof data.name === 'string' && data.name.length > 0) return data.name;
+        return null;
+    }
+
+    private setPluginState(id: string, state: PluginRuntimeState): void {
+        if (!this._pluginStates) this._pluginStates = new Map();
+        const prev = this._pluginStates.get(id);
+        const allowed: Record<PluginRuntimeState, PluginRuntimeState[]> = {
+            discovered: ['verified', 'failed', 'disabled'],
+            verified: ['loaded', 'starting', 'failed', 'disabled'],
+            loaded: ['starting', 'disabled', 'failed'],
+            starting: ['loaded', 'active', 'failed', 'disabled'],
+            active: ['disabling', 'failed'],
+            disabling: ['disabled', 'failed'],
+            disabled: ['discovered', 'verified', 'starting', 'loaded', 'failed'],
+            failed: ['discovered', 'verified', 'disabled']
+        };
+        if (prev && prev !== state) {
+            if (!allowed[prev].includes(state)) {
+                throw new Error(`Invalid plugin state transition for ${id}: ${prev} -> ${state}`);
+            }
+        }
+        this._pluginStates.set(id, state);
+        const info = this.installedPlugins?.get(id);
+        if (info) info.state = state;
+    }
+
+    getPluginState(id: string): PluginRuntimeState | undefined {
+        return this._pluginStates.get(id);
+    }
+
+    private registerWorkerCommands(pluginId: string, proxy: WorkerPluginProxy): string[] {
+        const commands = Array.isArray(proxy.commands) ? proxy.commands : [];
+        const names: string[] = [];
+        for (const command of commands) {
+            const name = this.getCommandName(command);
+            if (!name) continue;
+            const wrapper: Record<string, unknown> = {
+                ...(command as unknown as Record<string, unknown>),
+                pluginId,
+                canQueue: false,
+                execute: async (interaction: unknown) => proxy.executeCommand(name, interaction)
+            };
+            this.client.commands?.set(name, wrapper);
+            names.push(name);
+        }
+        return names;
+    }
+
+    private unregisterPluginCommands(pluginId: string): void {
+        const commands = this.client.commands;
+        if (!commands) return;
+        for (const [name, command] of commands.entries()) {
+            const record = command as { pluginId?: unknown };
+            if (record?.pluginId === pluginId) {
+                commands.delete(name);
+            }
+        }
+        const info = this.installedPlugins.get(pluginId);
+        if (info) {
+            info.commandNames = [];
+        }
+    }
+
     private assertThirdPartyPluginsAllowed(operation: string): void {
         if (process.env['NODE_ENV'] === 'production' && process.env['ENABLE_THIRD_PARTY_PLUGINS'] !== '1') {
             throw new Error(`[SECURITY] Third-party plugins are disabled in production (${operation}). Set ENABLE_THIRD_PARTY_PLUGINS=1 only after isolation controls are verified.`);
@@ -412,12 +606,16 @@ export default class PluginManager {
 
     async loadInstalledPlugin(pluginId: string, dir: string, manifest?: ParsedPluginManifest): Promise<WorkerInfo> {
         this.assertThirdPartyPluginsAllowed(`load:${pluginId}`);
+        this.setPluginState(pluginId, 'discovered');
         const { verifyInstalledPlugin } = await import('./pluginInstallRecord.js');
         const verification = verifyInstalledPlugin(dir, path.dirname(dir), pluginId);
         if (!verification.ok) {
+            this.setPluginState(pluginId, 'failed');
             throw new Error(`Installed plugin integrity verification failed for ${pluginId}: ${verification.errors.join('; ')}`);
         }
+        this.setPluginState(pluginId, 'verified');
         manifest ??= await parsePluginManifest({ dir });
+        this.setPluginState(pluginId, 'starting');
         const worker = await this.workerHost.startPlugin({
             pluginId,
             dir,
@@ -425,19 +623,26 @@ export default class PluginManager {
             manifest: manifest as unknown as { id?: string; resourceLimits?: { memoryMB?: number; cpuPercent?: number }; capabilities?: string[]; [key: string]: unknown }
         });
         if (!worker) {
+            this.setPluginState(pluginId, 'failed');
             throw new Error(`Worker was not started for plugin ${pluginId}`);
         }
         await this.waitForWorkerReady(pluginId);
         const proxy = new WorkerPluginProxy(pluginId, this.workerHost, { dir });
         proxy.setDirectory(dir);
         this.plugins.set(pluginId, proxy as unknown as PluginBase);
-        this.installedPlugins.set(pluginId, { origin: 'installed', dir, worker, proxy });
+        this.installedPlugins.set(pluginId, { origin: 'installed', dir, worker, proxy, commandNames: [], userDisabled: false, dependencies: manifest.dependencies ?? [], state: 'starting' });
         await proxy.onLoad();
         proxy.loaded = true;
+        this.setPluginState(pluginId, 'loaded');
         await proxy.getCommands();
+        const commandNames = this.registerWorkerCommands(pluginId, proxy);
+        const info = this.installedPlugins.get(pluginId);
+        if (info) info.commandNames = commandNames;
+        this.setPluginState(pluginId, 'starting');
         await proxy.onEnable();
         proxy.enabled = true;
-        await this._syncDiscordCommands(pluginId);
+        this.setPluginState(pluginId, 'active');
+        await this._syncDiscordCommands();
         return worker;
     }
 
@@ -463,17 +668,24 @@ export default class PluginManager {
     }
 
     async uninstallPlugin(id: string): Promise<void> {
+        const restartTimer = this._restartTimers?.get(id);
+        if (restartTimer) { clearTimeout(restartTimer); this._restartTimers?.delete(id); }
         const info = this.installedPlugins.get(id);
         if (this.plugins.has(id)) {
             if (info?.origin !== 'installed') {
                 throw new Error(`Plugin ${id} is a built-in plugin and cannot be uninstalled`);
             }
-            await this.disablePlugin(id);
+            if (this.isEnabled(id)) {
+                await this.disablePlugin(id).catch(() => undefined);
+            }
+            this.unregisterPluginCommands(id);
             this.workerHost.terminateWorker(id);
             this.plugins.delete(id);
             this._loader.clearCache(id);
             this._pluginRegistry.delete(id);
             this.installedPlugins.delete(id);
+        } else {
+            this.unregisterPluginCommands(id);
         }
 
         const optionalDir = path.join(
@@ -485,16 +697,17 @@ export default class PluginManager {
         if (existsSync(pluginDir)) {
             rmSync(pluginDir, { recursive: true, force: true });
             logger.info({ msg: `[PluginManager] Removed plugin directory ${pluginDir}` });
-        } else {
+        } else if (!info) {
             throw new Error(`Plugin ${id} is not loaded and no install directory found at ${pluginDir}`);
         }
 
         const enabled = this.client.config.plugins.enabled;
         const idx = enabled.indexOf(id);
         if (idx !== -1) { enabled.splice(idx, 1); }
+        await this.setPluginDisabledState(id, false).catch(() => undefined);
+        this._pluginStates.delete(id);
 
-        await this._syncDiscordCommands(id);
-
+        await this._syncDiscordCommands();
         logger.info({ msg: `[PluginManager] Successfully uninstalled plugin ${id}` });
     }
 

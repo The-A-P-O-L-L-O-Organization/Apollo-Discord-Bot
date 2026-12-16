@@ -70,7 +70,7 @@ describe('WorkerHost', () => {
             manifest: { id: 'demo', capabilities: ['api:sendMessage'] }
         });
 
-        expect(fork).toHaveBeenCalledWith(expect.stringContaining('workerChild.js'), [], {
+        expect(fork).toHaveBeenCalledWith(expect.stringContaining('workerChild'), [], {
             env: expect.objectContaining({ PLUGIN_ID: 'demo', PLUGIN_DIR: pluginDir }),
             stdio: expect.anything(),
             execArgv: ['--import=tsx', '--max-old-space-size=128']

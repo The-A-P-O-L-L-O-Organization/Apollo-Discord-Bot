@@ -17,16 +17,16 @@ export class CommandSync {
         this.client = client;
     }
 
-    async syncCommands(pluginId: string, commands: unknown[]): Promise<void> {
-        await this.putCommands(commands, `[ERROR] Failed to sync commands for plugin ${pluginId}`, this.client.config.guildId);
+    async syncCommands(_pluginId: string, _commands: unknown[]): Promise<void> {
+        await this.syncAllCommands();
     }
 
     async syncAllCommands(): Promise<void> {
         const commands = [...(this.client.commands?.values() ?? [])];
-        await this.putCommands(commands, '[ERROR] Failed to sync commands with Discord', undefined);
+        await this.putCommands(commands, '[ERROR] Failed to sync commands with Discord');
     }
 
-    private async putCommands(commands: unknown[], errorMessage: string, guildId?: string): Promise<void> {
+    private async putCommands(commands: unknown[], errorMessage: string): Promise<void> {
         try {
             const rest = this.client.rest;
             const clientConfig = this.client.config;
@@ -35,6 +35,7 @@ export class CommandSync {
 
             const body = commands.map(cmd => buildLocalizedPayload(cmd as CommandInput));
 
+            const guildId = (clientConfig as { guildId?: string }).guildId;
             if (guildId) {
                 await rest.put(
                     Routes.applicationGuildCommands(CLIENT_ID, guildId),

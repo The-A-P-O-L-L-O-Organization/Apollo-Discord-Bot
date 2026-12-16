@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
+import { writeInstallRecord } from '../../src/core/pluginInstallRecord.js';
 import PluginManager from '../../src/core/PluginManager.js';
 import EventBus from '../../src/core/EventBus.js';
 import Plugin from '../../src/core/Plugin.js';
@@ -93,6 +95,16 @@ describe('PluginManager', () => {
     });
 
     it('should route installed plugins through the worker host', async() => {
+        const baseDir = join(process.cwd(), 'data', 'plugins');
+        const pluginDir = join(baseDir, 'demo');
+        mkdirSync(pluginDir, { recursive: true });
+        const js = 'export default class {}';
+        const json = JSON.stringify({ id: 'demo', capabilities: ['api:sendMessage'], entry: 'plugin.js' });
+        writeFileSync(join(pluginDir, 'plugin.js'), js);
+        writeFileSync(join(pluginDir, 'plugin.json'), json);
+        const hash = (content: string) => createHash('sha256').update(content).digest('hex');
+        writeInstallRecord(baseDir, { pluginId: 'demo', version: '1.0.0', sourceUrl: 'file:///tmp/demo.zip', installedAt: new Date().toISOString(), archiveSha256: null, manifestSha256: 't', signer: null, keyId: null, files: { 'plugin.js': hash(js), 'plugin.json': hash(json) }, entry: 'plugin.js', capabilities: ['api:sendMessage'] });
+
         const startPlugin = vi.fn().mockResolvedValue({ child: { send: vi.fn() }, manifest: { id: 'demo', capabilities: ['api:sendMessage'] } });
         const sent: { correlationId: string; method: string }[] = [];
         const listeners: ((msg: unknown) => void)[] = [];
@@ -130,7 +142,7 @@ describe('PluginManager', () => {
             getGrantedCapabilities: (_m: unknown, r: unknown) => r
         };
         manager.workerHost = hostMock as unknown as PluginManager['workerHost'];
-        const pending = manager.loadInstalledPlugin('demo', '/data/plugins/demo', { id: 'demo', name: 'demo', capabilities: ['api:sendMessage'] });
+        const pending = manager.loadInstalledPlugin('demo', pluginDir, { id: 'demo', name: 'demo', capabilities: ['api:sendMessage'] });
         await new Promise(r => setTimeout(r, 10));
         for (const handler of [...(messageHandlers.get('workerMessage') ?? [])]) {
             handler({ type: 'lifecycle:ready', pluginId: 'demo' });
@@ -138,7 +150,7 @@ describe('PluginManager', () => {
         await pending;
         expect(startPlugin).toHaveBeenCalledWith(expect.objectContaining({
             pluginId: 'demo',
-            dir: '/data/plugins/demo',
+            dir: pluginDir,
             manifest: { id: 'demo', name: 'demo', capabilities: ['api:sendMessage'] }
         }));
         expect(manager.installedPlugins.get('demo')!.origin).toBe('installed');
@@ -146,6 +158,8 @@ describe('PluginManager', () => {
         const methods = sent.map(s => s.method);
         expect(methods).toContain('lifecycle:load');
         expect(methods).toContain('lifecycle:describe');
+        rmSync(pluginDir, { recursive: true, force: true });
+        rmSync(join(baseDir, '.install-records'), { recursive: true, force: true });
     });
 
     it('enforces signature verification when installing a plugin', async () => {
