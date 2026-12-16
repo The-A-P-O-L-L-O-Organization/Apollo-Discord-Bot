@@ -576,10 +576,11 @@ export default class PluginManager {
         for (const command of commands) {
             const name = this.getCommandName(command);
             if (!name) continue;
+            const cmdRecord = command as unknown as Record<string, unknown>;
             const wrapper: Record<string, unknown> = {
-                ...(command as unknown as Record<string, unknown>),
+                ...cmdRecord,
                 pluginId,
-                canQueue: false,
+                canQueue: cmdRecord['canQueue'] === true,
                 execute: async (interaction: unknown) => proxy.executeCommand(name, interaction)
             };
             this.client.commands?.set(name, wrapper);

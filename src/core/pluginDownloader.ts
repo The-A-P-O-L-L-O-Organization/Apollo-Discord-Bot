@@ -29,6 +29,8 @@ export interface InstallPluginOptions {
     destDir?: string;
     sigstoreBundle?: unknown;
     sigstorePublicKey?: string;
+    skipDnsCheck?: boolean;
+    fetchImpl?: (url: string, init?: { signal?: AbortSignal; redirect?: string }) => Promise<PluginFetchResponse>;
 }
 
 export interface InstallResult {
@@ -63,7 +65,10 @@ export async function installPlugin(entry: RegistryEntry, options: InstallPlugin
         if (entry.downloadUrl.startsWith('file://')) {
             cpSync(fileURLToPath(entry.downloadUrl), resolvedDestDir, { recursive: true });
         } else {
-            const downloaded = await downloadAndExtractPlugin(entry.downloadUrl, resolvedDestDir);
+            const downloaded = await downloadAndExtractPlugin(entry.downloadUrl, resolvedDestDir, {
+                skipDnsCheck: options.skipDnsCheck,
+                fetchImpl: options.fetchImpl
+            });
             archiveSha256 = downloaded.archiveSha256;
         }
         const manifestPath = join(resolvedDestDir, 'plugin.json');

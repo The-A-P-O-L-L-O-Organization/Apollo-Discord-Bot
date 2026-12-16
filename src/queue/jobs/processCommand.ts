@@ -20,12 +20,105 @@ import type { Job } from 'bullmq';
 import { NonceStore } from '../nonceStore.js';
 import { createRedisClientFromEnv } from '../../utils/redisCluster.js';
 import { currentTraceparent, runWithExtractedTrace } from '../../observability/traceparent.js';
+import { WorkerHost } from '../../core/worker/workerHost.js';
+import { createRequest, isResponse } from '../../core/worker/rpc.js';
+import { readFileSync } from 'node:fs';
 
 export const JobNames = {
     PROCESS_COMMAND: 'process-command'
 } as const;
 
 let rest: REST | null = null;
+let workerPluginHost: WorkerHost | null = null;
+
+export function getWorkerPluginHost(): WorkerHost {
+    workerPluginHost ??= new WorkerHost();
+    return workerPluginHost;
+}
+
+function waitForWorkerReady(host: WorkerHost, pluginId: string, timeoutMs = 15000): Promise<void> {
+    return new Promise((resolvePromise, reject) => {
+        const timer = setTimeout(() => {
+            host.off('workerMessage', onMsg);
+            reject(new Error(`timeout waiting for worker ready: ${pluginId}`));
+        }, timeoutMs);
+        const onMsg = (msg: unknown): void => {
+            if (typeof msg === 'object' && msg !== null && (msg as { type?: unknown }).type === 'lifecycle:ready' && (msg as { pluginId?: unknown }).pluginId === pluginId) {
+                clearTimeout(timer);
+                host.off('workerMessage', onMsg);
+                resolvePromise();
+            }
+        };
+        host.on('workerMessage', onMsg);
+    });
+}
+
+function waitForWorkerResponse(host: WorkerHost, correlationId: string, timeoutMs = 30000): Promise<{ ok: boolean; error?: string; [key: string]: unknown }> {
+    return new Promise((resolvePromise, reject) => {
+        const timer = setTimeout(() => {
+            host.off('workerMessage', onMsg);
+            reject(new Error(`timeout waiting for worker response: ${correlationId}`));
+        }, timeoutMs);
+        const onMsg = (msg: unknown): void => {
+            if (isResponse(msg) && (msg as { correlationId?: unknown }).correlationId === correlationId) {
+                clearTimeout(timer);
+                host.off('workerMessage', onMsg);
+                resolvePromise((msg as { result: { ok: boolean; error?: string; [key: string]: unknown } }).result);
+            }
+        };
+        host.on('workerMessage', onMsg);
+    });
+}
+
+export async function executeWorkerPluginCommand(pluginId: string, commandName: string, interaction: RemoteInteraction): Promise<boolean> {
+    const cwd = process.cwd();
+    const pluginDir = path.join(cwd, 'data', 'plugins', pluginId);
+    const manifestPath = path.join(pluginDir, 'plugin.json');
+    if (!existsSync(manifestPath)) {
+        return false;
+    }
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { id?: string; capabilities?: string[]; entry?: string };
+    const host = getWorkerPluginHost();
+    try {
+        let worker = host.getWorker(pluginId);
+        if (!worker) {
+            const readyPromise = waitForWorkerReady(host, pluginId);
+            await host.startPlugin({ pluginId, dir: pluginDir, capabilities: Array.isArray(manifest.capabilities) ? manifest.capabilities : [], manifest: { id: manifest.id ?? pluginId, entry: manifest.entry ?? 'plugin.js', capabilities: Array.isArray(manifest.capabilities) ? manifest.capabilities : [] } });
+            await readyPromise;
+            worker = host.getWorker(pluginId);
+        }
+        if (!worker) {
+            return false;
+        }
+
+        const loadReq = createRequest(pluginId, 'lifecycle:load', {});
+        const loadP = waitForWorkerResponse(host, loadReq.correlationId);
+        host.send(pluginId, loadReq);
+        await loadP;
+
+        const runReq = createRequest(pluginId, 'command:run', {
+            command: commandName,
+            interaction: {
+                id: (interaction as unknown as { id?: unknown }).id ?? null,
+                commandName,
+                guildId: interaction.guildId ?? null,
+                channelId: interaction.channelId ?? null,
+                userId: interaction.user?.id ?? null,
+                locale: (interaction as unknown as { locale?: unknown }).locale ?? null,
+                options: (interaction as unknown as { options?: unknown }).options ?? null
+            }
+        });
+        const runP = waitForWorkerResponse(host, runReq.correlationId);
+        host.send(pluginId, runReq);
+        const result = await runP;
+        if (!result.ok) {
+            throw new Error(result.error ?? 'Worker plugin command failed');
+        }
+        return true;
+    } finally {
+        host.terminateWorker(pluginId);
+    }
+}
 
 // Command module cache to avoid re-importing on every job
 export const commandModuleCache = new Map<string, { execute: (_interaction: unknown) => Promise<unknown> }>();
@@ -228,6 +321,17 @@ async function processVerifiedCommand(data: Record<string, unknown>): Promise<{ 
     try {
         const commandModule = await importCommandModule(data['commandName'] as string, data['pluginId'] as string | null);
         if (!commandModule) {
+            const pluginId = typeof data['pluginId'] === 'string' ? data['pluginId'] : null;
+            if (pluginId) {
+                const handled = await executeWorkerPluginCommand(pluginId, String(data['commandName']), interaction);
+                if (handled) {
+                    logger.info({ msg: `[Worker] /${String(data['commandName'])} completed (worker plugin)` });
+                    recordCommand(String(data['commandName']), 'success');
+                    recordCommandDuration(String(data['commandName']), Date.now() - startTime);
+                    queueJobsTotal.inc({ queue: queueName(data), outcome: 'success' });
+                    return { status: 'completed', commandName: data['commandName'] };
+                }
+            }
             await interaction.editReply({
                 embeds: [{
                     color: 0xFF0000,
