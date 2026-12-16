@@ -237,6 +237,21 @@ jobs:
             ~/.pnpm-store
           key: ${{ needs.setup.outputs.cache-key }}
 
+      - name: Install bwrap sandbox dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y bubblewrap gcc
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_unconfined=0 || true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Build sandbox helper
+        run: mkdir -p bin && gcc -O2 -Wall -Wextra -o bin/sandbox-helper src/core/worker/sandbox-helper.c
+
+      - name: Verify bwrap sandbox is available
+        run: node --import tsx -e "import {probeBwrap} from './src/core/worker/sandboxBackend.ts'; const r=probeBwrap(); console.log(JSON.stringify(r)); if(!r.ok) process.exit(1);"
+
+      - name: Prove bwrap OS sandbox enforcement
+        run: pnpm vitest run tests/integration/worker-bwrap-sandbox.test.ts tests/integration/worker-malicious-child-sandbox.test.ts --reporter=default
+
       - name: Run tests (shard ${{ matrix.shard }}/4)
         run: pnpm vitest run --shard=${{ matrix.shard }}/4 --coverage --reporter=default --reporter=blob
 

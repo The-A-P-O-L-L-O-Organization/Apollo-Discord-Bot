@@ -4,8 +4,8 @@
 
 FROM node:26.15.0-alpine
 
-# Install build dependencies for better-sqlite3 + pnpm in one layer
-RUN apk add --no-cache python3 make g++ sqlite-dev && \
+# Install build dependencies for better-sqlite3 + sandbox helper + pnpm in one layer
+RUN apk add --no-cache python3 make g++ sqlite-dev linux-headers bubblewrap && \
     npm install -g corepack && corepack enable && corepack prepare pnpm@12.28.0 --activate
 
 WORKDIR /app
@@ -29,6 +29,9 @@ COPY plugin-manifest.json ./
 
 # Compile TypeScript to dist/, bundle the CLI, regenerate plugin manifest
 RUN pnpm build && pnpm build:cli && pnpm manifest
+
+# Build OS sandbox helper (Landlock + seccomp defense-in-depth)
+RUN mkdir -p bin && gcc -O2 -Wall -Wextra -o bin/sandbox-helper src/core/worker/sandbox-helper.c && chmod 0755 bin/sandbox-helper
 
 # Overlay compiled JS files onto src so ESM '.js' imports resolve at runtime
 RUN apk add --no-cache tar && cd ./dist && find . -type f -name '*.js' -print0 | tar --null -cf - --files-from=- | tar -xf - -C ../src && apk del tar
