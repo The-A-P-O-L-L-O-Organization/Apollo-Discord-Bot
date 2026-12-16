@@ -173,7 +173,7 @@ describe('NSFW Rust Service Fidelity Test', () => {
             expect(typeof response.modelVersion).toBe('string');
             expect(response.modelVersion.length).toBeGreaterThan(0);
             expect(typeof response.uptimeMs).toBe('string');
-            expect(parseInt(response.uptimeMs, 10)).toBeGreaterThanOrEqual(0);
+            expect(Number(response.uptimeMs)).toBeGreaterThanOrEqual(0);
         });
     });
 
@@ -194,7 +194,7 @@ describe('NSFW Rust Service Fidelity Test', () => {
             expect(typeof response.maxConfidence).toBe('number');
             expect(response.maxConfidence).toBeGreaterThan(0);
             expect(typeof response.inferenceMs).toBe('string');
-            expect(parseInt(response.inferenceMs, 10)).toBeGreaterThan(0);
+            expect(Number(response.inferenceMs)).toBeGreaterThan(0);
             expect(Object.keys(response.predictions).length).toBe(5); // 5 NSFWJS classes
 
             // Verify all 5 class labels present

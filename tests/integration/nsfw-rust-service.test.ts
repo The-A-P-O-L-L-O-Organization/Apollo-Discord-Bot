@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { logger } from '../../src/utils/logger.js';
 import { analyzeImageGrpc, healthCheckGrpc, isRustWorkerAvailable, resetCircuitBreaker, getCircuitBreakerStatus } from '../../src/queue/nsfwClient.js';
-import type { AnalyzeResponse, HealthCheckResponse } from '../../src/generated/nsfw/nsfw/v1/nsfw.js';
+import type { AnalyzeResponse, HealthCheckResponse } from '../../src/generated/nsfw/nsfw/v1/nsfw_pb.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(__dirname, '../..');
@@ -148,7 +148,7 @@ describe('NSFW Rust Service Integration', () => {
             expect(typeof response.modelVersion).toBe('string');
             expect(response.modelVersion.length).toBeGreaterThan(0);
             expect(typeof response.uptimeMs).toBe('string');
-            expect(parseInt(response.uptimeMs, 10)).toBeGreaterThanOrEqual(0);
+            expect(Number(response.uptimeMs)).toBeGreaterThanOrEqual(0);
         });
 
         it('should return consistent model version', async () => {
@@ -192,7 +192,7 @@ describe('NSFW Rust Service Integration', () => {
             expect(response.maxConfidence).toBeCloseTo(maxPred, 5);
 
             // inferenceMs should be a valid number string
-            expect(parseInt(response.inferenceMs, 10)).toBeGreaterThan(0);
+            expect(Number(response.inferenceMs)).toBeGreaterThan(0);
         });
 
         it('should analyze test pattern image', async () => {
@@ -466,7 +466,7 @@ describe('NSFW Rust Service Integration', () => {
             );
 
             expect(response.inferenceMs).toBeDefined();
-            const inferenceTime = parseInt(response.inferenceMs, 10);
+            const inferenceTime = Number(response.inferenceMs);
             expect(inferenceTime).toBeGreaterThan(0);
             // Should be reasonable (less than 10 seconds)
             expect(inferenceTime).toBeLessThan(10000);

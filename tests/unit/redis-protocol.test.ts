@@ -39,7 +39,7 @@ describe('Redis protocol version', () => {
 
     it('creates client with protocol: 2 for RESP2 compatibility', () => {
         const client = createRedisClient({ mode: 'standalone', url: 'redis://localhost:6379' });
-        expect(client.options.protocol).toBe(2);
+        expect((client.options as any).protocol).toBe(2);
         client.quit();
     });
 });

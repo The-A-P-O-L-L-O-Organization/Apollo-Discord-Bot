@@ -74,7 +74,7 @@ describe('PluginManager phase 4 lifecycle', () => {
         }
         await pending;
 
-        const cmd = client.commands.get('ping') as any;
+        const cmd = client.commands!.get('ping') as any;
         expect(cmd).toBeTruthy();
         expect(cmd.canQueue).toBe(false);
         expect(cmd.pluginId).toBe('demo');
@@ -116,7 +116,7 @@ describe('PluginManager phase 4 lifecycle', () => {
         } as any;
 
         // unrelated built-in command
-        client.commands.set('builtin', { name: 'builtin', description: 'built in', execute: vi.fn() });
+        client.commands!.set('builtin', { name: 'builtin', description: 'built in', execute: vi.fn() });
 
         const pending = manager.loadInstalledPlugin('demo2', pluginDir, { id: 'demo2', name: 'demo2', capabilities: [] } as any);
         await new Promise(r => setTimeout(r, 10));
@@ -125,13 +125,13 @@ describe('PluginManager phase 4 lifecycle', () => {
         }
         await pending;
 
-        expect(client.commands.has('ping2')).toBe(true);
-        expect(client.commands.has('builtin')).toBe(true);
+        expect(client.commands!.has('ping2')).toBe(true);
+        expect(client.commands!.has('builtin')).toBe(true);
 
         await manager.disablePlugin('demo2');
 
-        expect(client.commands.has('ping2')).toBe(false);
-        expect(client.commands.has('builtin')).toBe(true); // unrelated preserved
+        expect(client.commands!.has('ping2')).toBe(false);
+        expect(client.commands!.has('builtin')).toBe(true); // unrelated preserved
         const putCalls = (client.rest.put as any).mock.calls;
         const lastBody = putCalls[putCalls.length - 1]?.[1]?.body;
         expect(Array.isArray(lastBody)).toBe(true);
@@ -229,14 +229,14 @@ describe('PluginManager phase 4 dispatch/duplicate guards', () => {
         for (const handler of [...(messageHandlers.get('workerMessage') ?? [])]) handler({ type: 'lifecycle:ready', pluginId });
         await pending;
 
-        const staleCommand = client.commands.get('dispatchping') as any;
+        const staleCommand = client.commands!.get('dispatchping') as any;
         expect(staleCommand).toBeTruthy();
 
         await manager.disablePlugin(pluginId);
 
         // dispatch simulation mirrors src/index.ts guard
         const interaction: any = { commandName: 'dispatchping', guild: { id: 'g' }, user: { id: 'u' } };
-        const lookedUp = client.commands.get(interaction.commandName);
+        const lookedUp = client.commands!.get(interaction.commandName);
         let blockedReason = '';
         if (!lookedUp) {
             blockedReason = 'missing';
@@ -305,7 +305,7 @@ describe('PluginManager phase 4 dispatch/duplicate guards', () => {
         await new Promise(r => setTimeout(r, 10));
         for (const handler of [...(messageHandlers.get('workerMessage') ?? [])]) handler({ type: 'lifecycle:ready', pluginId });
         await pending;
-        expect([...client.commands.keys()].filter(k => k === 'dupping')).toHaveLength(1);
+        expect([...client.commands!.keys()].filter(k => k === 'dupping')).toHaveLength(1);
 
         await manager.reloadPlugin(pluginId);
         // wait for reload ready
@@ -313,7 +313,7 @@ describe('PluginManager phase 4 dispatch/duplicate guards', () => {
         for (const handler of [...(messageHandlers.get('workerMessage') ?? [])]) handler({ type: 'lifecycle:ready', pluginId });
         await new Promise(r => setTimeout(r, 10));
 
-        expect([...client.commands.keys()].filter(k => k === 'dupping').length).toBe(1);
+        expect([...client.commands!.keys()].filter(k => k === 'dupping').length).toBe(1);
 
         rmSync(pluginDir, { recursive: true, force: true });
         rmSync(join(baseDir, '.install-records'), { recursive: true, force: true });

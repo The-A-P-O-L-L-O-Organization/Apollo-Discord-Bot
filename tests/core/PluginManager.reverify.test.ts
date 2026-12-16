@@ -39,28 +39,18 @@ describe('PluginManager installed plugin reverification', () => {
 
     it('fails closed on loadInstalledPlugin when installed files are tampered', async () => {
         writeFileSync(join(pluginDir, 'plugin.js'), 'export default class { pwn() {} }');
-        const pm = Object.create(PluginManager.prototype) as PluginManager & { assertThirdPartyPluginsAllowed: () => void; config: unknown };
+        const pm: any = Object.create(PluginManager.prototype);
         pm.assertThirdPartyPluginsAllowed = () => undefined;
         pm.config = { plugins: { paths: { installed: 'data/plugins' } } };
+        pm.installedPlugins = new Map();
+        pm._pluginStates = new Map();
 
         await expect(pm.loadInstalledPlugin(pluginId, pluginDir)).rejects.toThrow(/integrity verification failed/);
     });
 
     it('fails closed on reload when installed files are tampered', async () => {
         writeFileSync(join(pluginDir, 'plugin.js'), 'export default class { pwn() {} }');
-        const pm = Object.create(PluginManager.prototype) as PluginManager & {
-            assertThirdPartyPluginsAllowed: () => void;
-            config: unknown;
-            installedPlugins: Map<string, { origin: string; dir: string }>;
-            plugins: Map<string, any>;
-            _pluginRegistry: Map<string, unknown>;
-            _loader: { clearCache: () => void };
-            workerHost: { terminateWorker: () => boolean };
-            _restartTimers: Map<string, NodeJS.Timeout>;
-            _disabler: { disable: () => Promise<void> };
-            bus: { viewFor: () => undefined; removeAll: () => void };
-            unregisterPluginCommands: () => void;
-        };
+        const pm: any = Object.create(PluginManager.prototype);
         pm.assertThirdPartyPluginsAllowed = () => undefined;
         pm.config = { plugins: { paths: { installed: 'data/plugins' } } };
         pm.installedPlugins = new Map([[pluginId, { origin: 'installed', dir: pluginDir }]]);

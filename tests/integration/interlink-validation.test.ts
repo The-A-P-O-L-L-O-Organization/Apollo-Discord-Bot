@@ -43,7 +43,7 @@ describe('Interlink Zod validation', () => {
     const Schema = z.object({ items: z.array(z.object({ id: z.string() })) })
     try {
       validateRequest(Schema, payload)
-    } catch (e) {
+    } catch (e: any) {
       expect(e.message).toContain('items.0.id')
     }
   })

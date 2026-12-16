@@ -146,6 +146,66 @@ jobs:
       - name: Run pnpm lint
         run: pnpm lint
 
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    needs: setup
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Restore dependencies cache
+        uses: actions/cache@3edfce9056124e459a23f683a21433670d47daca
+        with:
+          path: |
+            node_modules
+            **/node_modules
+            ~/.pnpm-store
+          key: ${{ needs.setup.outputs.cache-key }}
+
+      - name: Run pnpm build
+        run: pnpm build
+
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    needs: setup
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Restore dependencies cache
+        uses: actions/cache@3edfce9056124e459a23f683a21433670d47daca
+        with:
+          path: |
+            node_modules
+            **/node_modules
+            ~/.pnpm-store
+          key: ${{ needs.setup.outputs.cache-key }}
+
+      - name: Run pnpm typecheck
+        run: pnpm typecheck
+
   test:
     name: Test (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
@@ -625,18 +685,65 @@ jobs:
           version: latest
           working-directory: services/interlink
 
+  chaos:
+    name: Chaos Tests (Redis)
+    runs-on: ubuntu-latest
+    needs: setup
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Restore dependencies cache
+        uses: actions/cache@3edfce9056124e459a23f683a21433670d47daca
+        with:
+          path: |
+            node_modules
+            **/node_modules
+            ~/.pnpm-store
+          key: ${{ needs.setup.outputs.cache-key }}
+
+      - name: Run chaos tests
+        run: pnpm vitest run tests/chaos --reporter=default
+        env:
+          CHAOS_TESTS: '1'
+          REDIS_URL: redis://localhost:6379
+
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
-    needs: [lint, test, rust-build, rust-test, audit, manifest-check, verify-plugins, syncpack-check, buf-lint, go-build, go-test, golangci-lint]
+    needs: [lint, build, typecheck, test, rust-build, rust-test, audit, manifest-check, verify-plugins, syncpack-check, buf-lint, go-build, go-test, golangci-lint, chaos]
     if: always()
     steps:
       - name: Check CI status
         run: |
-          # Every required job must pass for CI to pass. Add new jobs here
-          # when they are added to the `needs` list above.
-          if [[ "${{ needs.lint.result }}" == "failure" ]] || [[ "${{ needs.test.result }}" == "failure" ]] || [[ "${{ needs.audit.result }}" == "failure" ]] || [[ "${{ needs.manifest-check.result }}" == "failure" ]] || [[ "${{ needs.verify-plugins.result }}" == "failure" ]] || [[ "${{ needs.syncpack-check.result }}" == "failure" ]] || [[ "${{ needs.rust-build.result }}" == "failure" ]] || [[ "${{ needs.rust-test.result }}" == "failure" ]] || [[ "${{ needs.buf-lint.result }}" == "failure" ]] || [[ "${{ needs.go-build.result }}" == "failure" ]] || [[ "${{ needs.go-test.result }}" == "failure" ]] || [[ "${{ needs.golangci-lint.result }}" == "failure" ]]; then
-            echo "Critical CI job failed"
-            exit 1
-          fi
+          # Every required job must succeed. Failure, cancellation, or unexpected skip blocks CI.
+          results='${{ toJSON(needs) }}'
+          echo "$results"
+          for job in lint build typecheck test rust-build rust-test audit manifest-check verify-plugins syncpack-check buf-lint go-build go-test golangci-lint chaos; do
+            result=$(echo "$results" | jq -r ".[\"$job\"].result")
+            if [[ "$result" != "success" ]]; then
+              echo "Critical CI job '$job' did not succeed: $result"
+              exit 1
+            fi
+          done
           echo "CI passed successfully"

@@ -142,7 +142,7 @@ describe('PluginManager', () => {
             getGrantedCapabilities: (_m: unknown, r: unknown) => r
         };
         manager.workerHost = hostMock as unknown as PluginManager['workerHost'];
-        const pending = manager.loadInstalledPlugin('demo', pluginDir, { id: 'demo', name: 'demo', capabilities: ['api:sendMessage'] });
+        const pending = manager.loadInstalledPlugin('demo', pluginDir, { id: 'demo', name: 'demo', capabilities: ['api:sendMessage'], dependencies: [] });
         await new Promise(r => setTimeout(r, 10));
         for (const handler of [...(messageHandlers.get('workerMessage') ?? [])]) {
             handler({ type: 'lifecycle:ready', pluginId: 'demo' });
@@ -151,7 +151,7 @@ describe('PluginManager', () => {
         expect(startPlugin).toHaveBeenCalledWith(expect.objectContaining({
             pluginId: 'demo',
             dir: pluginDir,
-            manifest: { id: 'demo', name: 'demo', capabilities: ['api:sendMessage'] }
+            manifest: { id: 'demo', name: 'demo', capabilities: ['api:sendMessage'], dependencies: [] }
         }));
         expect(manager.installedPlugins.get('demo')!.origin).toBe('installed');
         expect(manager.getPlugin('demo')?.name).toBe('demo');

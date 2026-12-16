@@ -31,10 +31,10 @@ describe('Leader election', () => {
         expect(lease?.podId).toBe('pod-a');
 
         const acquireCall = redis.evalsha.mock.calls[0];
-        expect(acquireCall[2]).toContain('fencing');
-        expect(acquireCall[3]).toContain('leader');
-        expect(acquireCall[4]).toBe('pod-a');
-        expect(acquireCall[5]).toBe('10000');
+        expect(acquireCall![2]).toContain('fencing');
+        expect(acquireCall![3]).toContain('leader');
+        expect(acquireCall![4]).toBe('pod-a');
+        expect(acquireCall![5]).toBe('10000');
 
         await lease?.release();
     });
@@ -61,17 +61,17 @@ describe('Leader election', () => {
         expect(lease).not.toBeNull();
 
         const heartbeatCall = redis.evalsha.mock.calls[1];
-        expect(heartbeatCall[2]).toContain('leader');
-        expect(heartbeatCall[3]).toBe('pod-a');
-        expect(heartbeatCall[4]).toBe('9');
-        expect(heartbeatCall[5]).toBe('10000');
+        expect(heartbeatCall![2]).toContain('leader');
+        expect(heartbeatCall![3]).toBe('pod-a');
+        expect(heartbeatCall![4]).toBe('9');
+        expect(heartbeatCall![5]).toBe('10000');
 
         const released = await lease!.release();
         expect(released).toBe(true);
 
         const releaseCall = redis.evalsha.mock.calls[2];
-        expect(releaseCall[2]).toContain('leader');
-        expect(releaseCall[3]).toBe('pod-a');
-        expect(releaseCall[4]).toBe('9');
+        expect(releaseCall![2]).toContain('leader');
+        expect(releaseCall![3]).toBe('pod-a');
+        expect(releaseCall![4]).toBe('9');
     });
 });

@@ -30,7 +30,7 @@ interface MockReaction {
     fetch: ReturnType<typeof vi.fn>;
 }
 
-const executeReactionRemove = messageReactionRemoveEvent.execute as (
+const executeReactionRemove = messageReactionRemoveEvent.execute as unknown as (
     reaction: MockReaction,
     user: User,
     client: unknown

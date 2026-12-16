@@ -211,7 +211,7 @@ describe('Unmute Command', () => {
                 toString: () => `<@&${muteRole.id}>`,
                 comparePositionTo: vi.fn().mockReturnValue(0)
             };
-            mockGuild.roles.cache.set(muteRole.id, mockMuteRole as unknown as { id: string; name: string });
+            mockGuild.roles.cache.set(muteRole.id, mockMuteRole as any);
             targetMember.roles.cache.has.mockReturnValue(true);
             targetMember.isCommunicationDisabled.mockReturnValue(false);
             targetMember.roles.cache.some.mockReturnValue(true);
@@ -257,7 +257,7 @@ describe('Unmute Command', () => {
                 toString: () => `<@&${muteRole.id}>`,
                 comparePositionTo: vi.fn().mockReturnValue(0)
             };
-            mockGuild.roles.cache.set(muteRole.id, mockMuteRole as unknown as { id: string; name: string });
+            mockGuild.roles.cache.set(muteRole.id, mockMuteRole as any);
             targetMember.roles.cache.has.mockReturnValue(true);
             
             await unmuteCommand.execute(mockInteraction as unknown as ChatInputCommandInteraction);
@@ -388,7 +388,7 @@ describe('Unmute Command', () => {
                 toString: () => `<@&${muteRole.id}>`,
                 comparePositionTo: vi.fn().mockReturnValue(0)
             };
-            mockGuild.roles.cache.set(muteRole.id, mockMuteRole as unknown as { id: string; name: string });
+            mockGuild.roles.cache.set(muteRole.id, mockMuteRole as any);
             targetMember.isCommunicationDisabled.mockReturnValue(false);
             targetMember.roles.cache.some.mockImplementation((fn) => {
                 return fn({ name: 'Muted' });

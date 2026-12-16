@@ -66,12 +66,13 @@ describe('Interlink JWT Auth', () => {
             const token = await issueInterlinkToken(testBotId, testCapabilities);
             const { payload } = await jwtVerify(token, new TextEncoder().encode(testSecret));
 
-            expect(payload.botId).toBe(testBotId);
-            expect(payload.capabilities).toEqual(testCapabilities);
+            const p = payload as Record<string, unknown>;
+            expect(p['botId']).toBe(testBotId);
+            expect(p['capabilities']).toEqual(testCapabilities);
             expect(payload.iss).toBe('apollo-interlink');
             expect(payload.iat).toBeDefined();
             expect(payload.exp).toBeDefined();
-            expect(payload.exp).toBeGreaterThan(payload.iat);
+            expect((payload.exp as number)).toBeGreaterThan((payload.iat as number));
         });
 
         it('should use default 1h expiry when not specified', async () => {
@@ -79,13 +80,13 @@ describe('Interlink JWT Auth', () => {
             const { payload } = await jwtVerify(token, new TextEncoder().encode(testSecret));
 
             // 1 hour = 3600 seconds, allow small clock skew
-            expect(payload.exp! - payload.iat!).toBeCloseTo(3600, -2);
+            expect((payload.exp as number) - (payload.iat as number)).toBeCloseTo(3600, -2);
         });
 
         it('should use HS256 algorithm', async () => {
             const token = await issueInterlinkToken(testBotId, testCapabilities);
             const parts = token.split('.');
-            const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString());
+            const header = JSON.parse(Buffer.from(parts[0]!, 'base64url').toString());
             
             expect(header.alg).toBe('HS256');
             expect(header.typ).toBe('JWT');

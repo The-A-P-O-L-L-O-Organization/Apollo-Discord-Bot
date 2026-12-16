@@ -738,31 +738,34 @@ function generateReport(): string {
   
   // Count by category and severity
   const categories = ['Dependencies', 'Legacy Patterns', 'Code Quality', 'Test Gaps', 'Architecture', 'Security', 'Performance', 'Operational'];
-  const severities = ['critical', 'high', 'medium', 'low'];
-  
-  const counts: Record<string, Record<string, number>> = {};
+  const severities = ['critical', 'high', 'medium', 'low'] as const;
+  type Severity = typeof severities[number];
+
+  const counts: Record<string, Record<Severity, number>> = {};
   for (const cat of categories) {
     counts[cat] = { critical: 0, high: 0, medium: 0, low: 0 };
   }
-  
+
   for (const item of allItems) {
-    if (counts[item.category]) {
-      counts[item.category][item.severity]++;
+    const bucket = counts[item.category];
+    if (bucket) {
+      bucket[item.severity as Severity]++;
     }
   }
-  
+
   // Dependencies counts
-  const depCounts = { critical: 0, high: 0, medium: 0, low: 0 };
+  const depCounts: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0 };
   for (const d of deps) {
-    depCounts[d.severity]++;
+    depCounts[d.severity as Severity]++;
   }
   counts['Dependencies'] = depCounts;
-  
+
   // Total
-  const totals = { critical: 0, high: 0, medium: 0, low: 0 };
+  const totals: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0 };
   for (const cat of categories) {
+    const bucket = counts[cat]!;
     for (const sev of severities) {
-      totals[sev] += counts[cat][sev];
+      totals[sev] += bucket[sev];
     }
   }
   
@@ -777,8 +780,9 @@ function generateReport(): string {
   md += '|----------|----------|------|--------|-----|-------|\n';
   
   for (const cat of categories) {
-    const total = counts[cat].critical + counts[cat].high + counts[cat].medium + counts[cat].low;
-    md += `| **${cat}** | ${counts[cat].critical} | ${counts[cat].high} | ${counts[cat].medium} | ${counts[cat].low} | ${total} |\n`;
+    const bucket = counts[cat]!;
+    const total = bucket.critical + bucket.high + bucket.medium + bucket.low;
+    md += `| **${cat}** | ${bucket.critical} | ${bucket.high} | ${bucket.medium} | ${bucket.low} | ${total} |\n`;
   }
   
   md += `| **TOTAL** | **${totals.critical}** | **${totals.high}** | **${totals.medium}** | **${totals.low}** | **${totals.critical + totals.high + totals.medium + totals.low}** |\n\n`;

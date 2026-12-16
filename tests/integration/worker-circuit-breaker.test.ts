@@ -45,7 +45,7 @@ describe('Worker Circuit Breaker', () => {
         });
     });
 
-    function createWorker(pluginId: string, manifest?: { capabilities?: string[] }): Promise<{ child: { on: Function; send: Function; kill: Function } }> {
+    function createWorker(pluginId: string, manifest?: { capabilities?: string[] }): Promise<any> {
         return host.startPlugin({
             pluginId,
             dir: '/tmp/test-plugin',

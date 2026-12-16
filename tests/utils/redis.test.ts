@@ -42,7 +42,7 @@ describe('Redis Connection Factory', () => {
     });
 
     it('should create a new Redis client instance', async() => {
-        const redis = createRedisClient('test-client');
+        const redis = createRedisClient({ mode: 'standalone', url: 'redis://localhost:6379' });
         await redis.connect();
         
         expect(redis).toBeDefined();
@@ -50,9 +50,9 @@ describe('Redis Connection Factory', () => {
     });
 
     it('should create separate connections for each call', async() => {
-        const redis1 = createRedisClient('test-client-1');
+        const redis1 = createRedisClient({ mode: 'standalone', url: 'redis://localhost:6379' });
         await redis1.connect();
-        const redis2 = createRedisClient('test-client-2');
+        const redis2 = createRedisClient({ mode: 'standalone', url: 'redis://localhost:6379' });
         await redis2.connect();
         
         expect(redis1).not.toBe(redis2);
@@ -60,7 +60,7 @@ describe('Redis Connection Factory', () => {
     });
 
     it('should track connection state', async() => {
-        const redis = createRedisClient('test-state');
+        const redis = createRedisClient({ mode: 'standalone', url: 'redis://localhost:6379' });
         await redis.connect();
         
         const state = getConnectionState(redis);
@@ -69,7 +69,7 @@ describe('Redis Connection Factory', () => {
     });
 
     it('should close connections', async() => {
-        const redis = createRedisClient('test-close');
+        const redis = createRedisClient({ mode: 'standalone', url: 'redis://localhost:6379' });
         await redis.connect();
         expect(getConnectionState(redis)).toBeDefined();
         
@@ -78,7 +78,7 @@ describe('Redis Connection Factory', () => {
     });
 
     it('should handle health check', async() => {
-        const redis = createRedisClient('test-health');
+        const redis = createRedisClient({ mode: 'standalone', url: 'redis://localhost:6379' });
         await redis.connect();
         
         const health = await checkRedisHealth(redis);
@@ -87,7 +87,7 @@ describe('Redis Connection Factory', () => {
     });
 
     it('should return false for unhealthy connection', async() => {
-        const redis = createRedisClient('test-unhealthy');
+        const redis = createRedisClient({ mode: 'standalone', url: 'redis://localhost:6379' });
         mockRedisInstance.ping.mockRejectedValueOnce(new Error('Connection failed'));
         
         const health = await checkRedisHealth(redis);

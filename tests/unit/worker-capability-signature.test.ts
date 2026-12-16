@@ -36,6 +36,6 @@ describe('hostCallDispatcher (phase 2)', () => {
     it('dispatches authorized valid calls', async () => {
         const result = await dispatchHostCall(deps, { pluginId: 'demo', grantedCapabilities: new Set(['api:i18n']) }, 'api:i18n', { key: 'hello' });
         expect(result.ok).toBe(true);
-        expect(result.text).toBe('translated');
+        expect((result as Record<string, unknown>)['text']).toBe('translated');
     });
 });

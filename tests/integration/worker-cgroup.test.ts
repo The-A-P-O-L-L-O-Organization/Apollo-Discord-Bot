@@ -66,7 +66,7 @@ describe('Worker cgroup resource limits', () => {
                 id: pluginId,
                 capabilities: [],
                 resourceLimits: {
-                    maxOldGenerationSizeMb: 50
+                    memoryMB: 50
                 }
             }
         });
@@ -96,7 +96,7 @@ describe('Worker cgroup resource limits', () => {
                 id: pluginId,
                 capabilities: [],
                 resourceLimits: {
-                    maxOldGenerationSizeMb: 50
+                    memoryMB: 50
                 }
             }
         });
@@ -125,7 +125,7 @@ describe('Worker cgroup resource limits', () => {
                 id: pluginId,
                 capabilities: [],
                 resourceLimits: {
-                    maxOldGenerationSizeMb: 100
+                    memoryMB: 100
                 }
             }
         });

@@ -164,7 +164,7 @@ describe('Metrics', () => {
         const cmdTotal = json.find(m => m.name === 'test_commands_total');
         expect(cmdTotal).toBeDefined();
         console.log('cmdTotal:', JSON.stringify(cmdTotal, null, 2));
-        const hasGuild = cmdTotal?.values.some(v => v.metric && v.metric.guild !== undefined);
+        const hasGuild = (cmdTotal?.values as any[] | undefined)?.some((v: any) => v?.metric?.guild !== undefined);
         console.log('hasGuild:', hasGuild);
         expect(hasGuild).toBe(false);
     });
@@ -184,8 +184,9 @@ describe('Metrics', () => {
         expect(counter).toBeDefined();
         expect(counter?.type).toBe('counter');
         // Check metric definition for label names - use first metric value if available
-        if (counter?.values?.length > 0 && counter.values[0].metric) {
-            const labelNames = Object.keys(counter.values[0].metric);
+        const firstValue = counter?.values?.[0] as any;
+        if (firstValue?.metric) {
+            const labelNames = Object.keys(firstValue.metric);
             expect(labelNames).toContain('queue');
             expect(labelNames).toContain('outcome');
         } else {

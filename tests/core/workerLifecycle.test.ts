@@ -325,7 +325,7 @@ describe('worker lifecycle handshakes', () => {
         };
         manager.workerHost = hostMock as unknown as PluginManager['workerHost'];
 
-        const pending = manager.loadInstalledPlugin('lifecycle-flow', pluginDir, { id: 'lifecycle-flow', name: 'lifecycle-flow', capabilities: [] });
+        const pending = manager.loadInstalledPlugin('lifecycle-flow', pluginDir, { id: 'lifecycle-flow', name: 'lifecycle-flow', capabilities: [], dependencies: [] });
         await new Promise((r) => setTimeout(r, 10));
         for (const handler of [...(messageHandlers.get('workerMessage') ?? [])]) {
             handler({ type: 'lifecycle:ready', pluginId: 'lifecycle-flow' });

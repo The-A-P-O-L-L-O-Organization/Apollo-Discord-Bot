@@ -69,7 +69,7 @@ describe('NonceStore (Redis-backed)', () => {
             expect(mockRedis.eval).toHaveBeenCalledTimes(1);
             
             // Verify Lua script was called with correct parameters
-            const call = mockRedis.eval.mock.calls[0];
+            const call = mockRedis.eval.mock.calls[0]!;
             expect(call[0]).toBeDefined(); // Lua script
             expect(call[1]).toBe(1); // Number of keys
             expect(call[2]).toBe('nonce:test-nonce-1:1234567890'); // Key
@@ -91,7 +91,7 @@ describe('NonceStore (Redis-backed)', () => {
             const customTtlStore = new NonceStore(mockRedis as any, { ttlSeconds: 300 });
             await customTtlStore.checkAndSet('test-nonce-3', 1234567890);
             
-            const call = mockRedis.eval.mock.calls[0];
+            const call = mockRedis.eval.mock.calls[0]!;
             expect(call[3]).toBe('300'); // Custom TTL
         });
 
@@ -113,7 +113,7 @@ describe('NonceStore (Redis-backed)', () => {
             expect(mockRedis.eval).toHaveBeenCalledTimes(1);
             
             // Verify cleanup Lua script was called
-            const call = mockRedis.eval.mock.calls[0];
+            const call = mockRedis.eval.mock.calls[0]!;
             expect(call[0]).toBeDefined(); // Lua script
         });
 
@@ -147,7 +147,7 @@ describe('NonceStore (Redis-backed)', () => {
             await nonceStore.checkAndSet('atomic-test', 999);
             
             // Verify the Lua script does atomic SET NX EX
-            const script = mockRedis.eval.mock.calls[0][0] as string;
+            const script = mockRedis.eval.mock.calls[0]![0] as string;
             expect(script).toContain('SET');
             expect(script).toContain('NX');
             expect(script).toContain('EX');

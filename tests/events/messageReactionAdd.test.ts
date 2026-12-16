@@ -46,7 +46,7 @@ interface ReactionRoleEntry {
     roleId: string;
 }
 
-const executeReactionAdd = messageReactionAddEvent.execute as (
+const executeReactionAdd = messageReactionAddEvent.execute as unknown as (
     reaction: MockReaction,
     user: User,
     client: Client

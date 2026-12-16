@@ -73,7 +73,7 @@ describe('Worker host boundary integration (phase 2)', () => {
     it('does not expose infrastructure secrets to plugin process env', async () => {
         const envKeys = Object.keys(process.env);
         // sanity check test process has no secret values injected; child was spawned without them
-        expect(envKeys.includes('PLUGIN_CAPABILITY_SECRET') || process.env.PLUGIN_CAPABILITY_SECRET === undefined).toBe(true);
+        expect(envKeys.includes('PLUGIN_CAPABILITY_SECRET') || process.env['PLUGIN_CAPABILITY_SECRET'] === undefined).toBe(true);
         const res = await rpc('command:run', { name: 'x' });
         expect(res.ok).toBe(true);
         expect(res.echoed).toBe('x');

@@ -56,12 +56,73 @@ class FakeRedis {
         return this.read(key);
     }
 
+    async script(_cmd: string, script: string): Promise<string> {
+        this.failIfDown();
+        // return a pseudo-sha based on script content
+        return `sha:${script.includes('INCR') ? 'acquire' : script.includes('EXPIRE') || script.includes('PX') && script.includes('token') && script.includes('owner') ? 'renew' : 'release'}`;
+    }
+
+    async evalsha(sha: string, numKeys: number, ...args: string[]): Promise<number> {
+        return this.eval(sha, numKeys, ...args);
+    }
+
     async eval(_script: string, numKeys: number, ...args: string[]): Promise<number> {
         this.failIfDown();
         const keys = args.slice(0, numKeys);
         const argv = args.slice(numKeys);
+
+        // Acquire lease (2 keys: counter, lockKey; argv: podId, ttlMs)
+        if (numKeys === 2) {
+            const counterKey = keys[0] ?? '';
+            const lockKey = keys[1] ?? '';
+            const podId = argv[0] ?? '';
+            const ttlMs = Number(argv[1] ?? '0');
+            const existing = this.read(lockKey);
+            if (existing !== null) {
+                return 0;
+            }
+            const current = Number(this.read(counterKey) ?? '0');
+            const token = current + 1;
+            this.store.set(counterKey, { value: String(token), expiresAt: null });
+            this.store.set(lockKey, { value: JSON.stringify({ podId, token }), expiresAt: ttlMs > 0 ? Date.now() + ttlMs : null });
+            return token;
+        }
+
+        // Renew/heartbeat (1 key: lockKey; argv: podId, token, ttlMs)
+        if (numKeys === 1 && argv.length >= 3) {
+            const lockKey = keys[0] ?? '';
+            const podId = argv[0] ?? '';
+            const token = Number(argv[1] ?? '0');
+            const ttlMs = Number(argv[2] ?? '0');
+            const raw = this.read(lockKey);
+            if (raw === null) return 0;
+            try {
+                const parsed = JSON.parse(raw) as { podId?: string; token?: number };
+                if (parsed.podId !== podId || Number(parsed.token) !== token) return 0;
+            } catch {
+                return 0;
+            }
+            this.store.set(lockKey, { value: JSON.stringify({ podId, token }), expiresAt: ttlMs > 0 ? Date.now() + ttlMs : null });
+            return 1;
+        }
+
+        // Release / generic lock release (1 key: lockKey; argv: owner or podId,token)
         const lockKey = keys[0] ?? '';
         const owner = argv[0] ?? '';
+        if (argv.length === 2) {
+            const token = Number(argv[1] ?? '0');
+            const raw = this.read(lockKey);
+            if (raw === null) return 0;
+            try {
+                const parsed = JSON.parse(raw) as { podId?: string; token?: number };
+                if (parsed.podId !== owner || Number(parsed.token) !== token) return 0;
+            } catch {
+                return 0;
+            }
+            this.store.delete(lockKey);
+            return 1;
+        }
+
         if (this.read(lockKey) !== owner) {
             return 0;
         }

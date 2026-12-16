@@ -51,19 +51,26 @@ async function _initAdapter(): Promise<AdapterHandle> {
 
     const path = (await import('path')).default;
     const { fileURLToPath } = await import('url');
-    const { existsSync, mkdirSync } = await import('fs');
+    const { existsSync, mkdirSync, chmodSync } = await import('fs');
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
     const DATA_DIR = path.join(__dirname, '../data');
-    if (!existsSync(DATA_DIR)) { mkdirSync(DATA_DIR, { recursive: true }); }
+    if (!existsSync(DATA_DIR)) { mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 }); }
+    try { chmodSync(DATA_DIR, 0o700); } catch { /* non-POSIX/unsupported */ }
 
     const dbPath = path.join(DATA_DIR, 'apollo.db');
     const db = new SqliteDatabase(dbPath);
+    for (const p of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+        try { if (existsSync(p)) chmodSync(p, 0o600); } catch { /* non-POSIX/unsupported */ }
+    }
 
     db.pragma('journal_mode = WAL');
     db.pragma('wal_autocheckpoint = 1000');
     db.pragma('foreign_keys = ON');
     db.pragma('synchronous = NORMAL');
     db.pragma('busy_timeout = 5000');
+    for (const p of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+        try { if (existsSync(p)) chmodSync(p, 0o600); } catch { /* non-POSIX/unsupported */ }
+    }
 
     db.exec(`
         CREATE TABLE IF NOT EXISTS guild_store (

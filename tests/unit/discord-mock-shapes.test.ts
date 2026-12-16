@@ -9,10 +9,10 @@ import { EmbedBuilder } from 'discord.js'
 
 describe('Discord.js v14 mock shapes', () => {
   it('createMockInteraction has correct permissions structure', () => {
-    const interaction = createMockInteraction()
+    const interaction = createMockInteraction() as any
     expect(interaction.guild).toBeDefined()
-    expect(interaction.guild!.permissions).toBeDefined()
-    expect(typeof interaction.guild!.permissions.has).toBe('function')
+    expect(interaction.guild.permissions).toBeDefined()
+    expect(typeof interaction.guild.permissions.has).toBe('function')
   })
 
   it('createMockGuild has roles.cache Map', () => {
@@ -34,7 +34,7 @@ describe('Discord.js v14 mock shapes', () => {
     const embed = new EmbedBuilder()
       .setTitle('Test')
       .setDescription('Description')
-    expect(embed.title).toBe('Test')
-    expect(embed.description).toBe('Description')
+    expect(embed.data.title).toBe('Test')
+    expect(embed.data.description).toBe('Description')
   })
 })

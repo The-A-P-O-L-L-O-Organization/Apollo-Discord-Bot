@@ -81,13 +81,13 @@ describe('FencingTokenManager', () => {
         const token = await fencingManager.acquireLockWithFencingToken('pod-a');
 
         expect(token).toBe(42);
-        const call = mockRedis.evalsha.mock.calls[0];
-        expect(call[0]).toBe('mock-sha');
-        expect(call[1]).toBe(2);
-        expect(call[2]).toBe('apollo:gateway:fencing:counter');
-        expect(call[3]).toBe('apollo:gateway:leader:global');
-        expect(call[4]).toBe('pod-a');
-        expect(call[5]).toBe('10000');
+        const call = mockRedis.evalsha.mock.calls[0]!;
+        expect(call![0]).toBe('mock-sha');
+        expect(call![1]).toBe(2);
+        expect(call![2]).toBe('apollo:gateway:fencing:counter');
+        expect(call![3]).toBe('apollo:gateway:leader:global');
+        expect(call![4]).toBe('pod-a');
+        expect(call![5]).toBe('10000');
     });
 
     it('returns null when lock is not acquired (no token advance by script contract)', async () => {
@@ -102,12 +102,12 @@ describe('FencingTokenManager', () => {
 
         const stop = await fencingManager.startHeartbeat('pod-a', 42);
 
-        const call = mockRedis.evalsha.mock.calls[0];
-        expect(call[1]).toBe(1);
-        expect(call[2]).toBe('apollo:gateway:leader:global');
-        expect(call[3]).toBe('pod-a');
-        expect(call[4]).toBe('42');
-        expect(call[5]).toBe('10000');
+        const call = mockRedis.evalsha.mock.calls[0]!;
+        expect(call![1]).toBe(1);
+        expect(call![2]).toBe('apollo:gateway:leader:global');
+        expect(call![3]).toBe('pod-a');
+        expect(call![4]).toBe('42');
+        expect(call![5]).toBe('10000');
 
         stop();
     });
@@ -124,11 +124,11 @@ describe('FencingTokenManager', () => {
         mockRedis.evalsha.mockResolvedValueOnce(1);
         const result = await fencingManager.releaseLock('pod-a', 42);
         expect(result).toBe(true);
-        const call = mockRedis.evalsha.mock.calls[0];
-        expect(call[1]).toBe(1);
-        expect(call[2]).toBe('apollo:gateway:leader:global');
-        expect(call[3]).toBe('pod-a');
-        expect(call[4]).toBe('42');
+        const call = mockRedis.evalsha.mock.calls[0]!;
+        expect(call![1]).toBe(1);
+        expect(call![2]).toBe('apollo:gateway:leader:global');
+        expect(call![3]).toBe('pod-a');
+        expect(call![4]).toBe('42');
     });
 
     it('rejects stale token verification against current lock value', async () => {
