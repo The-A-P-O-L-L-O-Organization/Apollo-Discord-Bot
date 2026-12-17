@@ -59,6 +59,10 @@ describe('queued worker-plugin execution across processes', () => {
         } as any;
 
         const handled = await executeWorkerPluginCommand(pluginId, 'ping', interaction);
-        expect(handled).toBe(true);
+        expect(handled).toBeTruthy();
+        expect(typeof handled).toBe('object');
+        const result = handled as unknown as { ok?: boolean; output?: { seen?: string | null } };
+        expect(result.ok).toBe(true);
+        expect(result.output?.seen).toBe('ping');
     }, 30000);
 });
