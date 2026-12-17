@@ -614,6 +614,9 @@ export default class PluginManager {
     }
 
     private unregisterWorkerCapabilities(pluginId: string, granted?: string[]): void {
+        if (!this._capabilityIndex) {
+            return;
+        }
         const caps = granted ?? Array.from(this._capabilityIndex.keys());
         for (const cap of caps) {
             const set = this._capabilityIndex.get(cap);
