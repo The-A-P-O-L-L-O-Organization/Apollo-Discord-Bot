@@ -235,20 +235,26 @@ export class FencingTokenManager {
         }
 
         const initial = refresh();
-        await Promise.race([
-            initial,
-            new Promise<void>((resolve) => {
-                const poll = setInterval(() => {
-                    if (this.lost || this.closed) {
-                        clearInterval(poll);
-                        resolve();
+        let poll: ReturnType<typeof setInterval> | null = null;
+        try {
+            await Promise.race([
+                initial,
+                new Promise<void>((resolve) => {
+                    poll = setInterval(() => {
+                        if (this.lost || this.closed) {
+                            resolve();
+                        }
+                    }, 25);
+                    if (poll.unref) {
+                        poll.unref();
                     }
-                }, 25);
-                if (poll.unref) {
-                    poll.unref();
-                }
-            })
-        ]);
+                })
+            ]);
+        } finally {
+            if (poll) {
+                clearInterval(poll);
+            }
+        }
 
         return () => {
             this.stopHeartbeat();

@@ -52,36 +52,33 @@ export interface WorkerHostOptions {
     hostCallTimeoutMs?: number;
 }
 
-const SECRET_ENV_VARS = new Set([
-    'DISCORD_TOKEN',
-    'OPENAI_API_KEY',
-    'GOOGLE_API_KEY',
-    'GROQ_API_KEY',
-    'REPLICATE_API_TOKEN',
-    'CLOUDFLARE_API_TOKEN',
-    'CLOUDFLARE_ACCOUNT_ID',
-    'SENTRY_DSN',
-    'ENCRYPTION_KEY',
-    'REDIS_PASSWORD',
-    'DATABASE_URL',
-    'PLUGIN_REGISTRY_URL',
-    'NSFW_API_KEY',
-    'TURSO_AUTH_TOKEN',
-    'GITHUB_TOKEN',
-    'GITHUB_WEBHOOK_SECRET',
-    'GITHUB_PAT',
-    'PLUGIN_CAPABILITY_SECRET',
-    'PLUGIN_INSTALL_RECORD_SECRET',
-    'QUEUE_HMAC_SECRET',
-    'INTERLINK_SECRET',
-    'APOLLO_API_TOKEN',
-    'ALLOW_UNVERIFIED_PLUGINS'
+const WORKER_ENV_ALLOWLIST = new Set([
+    'PATH',
+    'HOME',
+    'USER',
+    'LOGNAME',
+    'SHELL',
+    'LANG',
+    'LC_ALL',
+    'LC_CTYPE',
+    'LC_MESSAGES',
+    'TERM',
+    'TZ',
+    'TMPDIR',
+    'TMP',
+    'TEMP',
+    'NODE_ENV',
+    'NODE_PATH',
+    'PWD',
+    'COLORTERM',
+    'NO_COLOR',
+    'FORCE_COLOR'
 ]);
 
 function buildSafeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     const safeEnv: NodeJS.ProcessEnv = {};
     for (const [key, value] of Object.entries(env)) {
-        if (SECRET_ENV_VARS.has(key)) {
+        if (!WORKER_ENV_ALLOWLIST.has(key) || value === undefined) {
             continue;
         }
         safeEnv[key] = value;

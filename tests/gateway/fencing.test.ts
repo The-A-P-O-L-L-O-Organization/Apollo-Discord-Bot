@@ -78,4 +78,20 @@ describe('FencingTokenManager heartbeat fail-closed', () => {
         expect(onLost).toHaveBeenCalledTimes(1);
         await manager.close();
     });
+
+    it('clears initial refresh poll timer after startup', async () => {
+        const redis = makeRedis();
+        redis.eval.mockResolvedValue(1);
+        const manager = new FencingTokenManager(redis as any, {
+            lockKey: 'lock',
+            ttlMs: 3000,
+            counterKey: 'counter'
+        });
+        await manager.startHeartbeat('pod-a', 1, vi.fn());
+
+        expect(vi.getTimerCount()).toBe(2);
+
+        await manager.close();
+        expect(vi.getTimerCount()).toBe(0);
+    });
 });

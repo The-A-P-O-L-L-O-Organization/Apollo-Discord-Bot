@@ -90,6 +90,15 @@ describe('WorkerHost', () => {
         process.env['QUEUE_HMAC_SECRET'] = 'queue-secret';
         process.env['PLUGIN_CAPABILITY_SECRET'] = 'cap-secret';
         process.env['PLUGIN_INSTALL_RECORD_SECRET'] = 'install-record-secret';
+        process.env['INTERLINK_AUTH_KEY'] = 'interlink-auth';
+        process.env['INTERLINK_JWT_SECRET'] = 'interlink-jwt';
+        process.env['TWITCH_CLIENT_SECRET'] = 'twitch-secret';
+        process.env['YOUTUBE_API_KEY'] = 'youtube-key';
+        process.env['TRANSLATION_API_KEY'] = 'translation-key';
+        process.env['HEALTH_AUTH_TOKEN'] = 'health-token';
+        process.env['ADMIN_AUTH_TOKENS'] = 'admin-tokens';
+        process.env['APOLLO_SOCKET_TOKEN'] = 'socket-token';
+        process.env['DISCORD_TOKEN'] = 'discord-token';
 
         const pluginJs = 'export default class {}';
         const pluginJson = JSON.stringify({ id: 'demo', capabilities: ['api:sendMessage'], entry: 'plugin.js' });
@@ -130,6 +139,15 @@ describe('WorkerHost', () => {
         expect(env.QUEUE_HMAC_SECRET).toBeUndefined();
         expect(env.PLUGIN_CAPABILITY_SECRET).toBeUndefined();
         expect(env.PLUGIN_INSTALL_RECORD_SECRET).toBeUndefined();
+        expect(env.INTERLINK_AUTH_KEY).toBeUndefined();
+        expect(env.INTERLINK_JWT_SECRET).toBeUndefined();
+        expect(env.TWITCH_CLIENT_SECRET).toBeUndefined();
+        expect(env.YOUTUBE_API_KEY).toBeUndefined();
+        expect(env.TRANSLATION_API_KEY).toBeUndefined();
+        expect(env.HEALTH_AUTH_TOKEN).toBeUndefined();
+        expect(env.ADMIN_AUTH_TOKENS).toBeUndefined();
+        expect(env.APOLLO_SOCKET_TOKEN).toBeUndefined();
+        expect(env.DISCORD_TOKEN).toBeUndefined();
         expect(env.PLUGIN_ID).toBe('demo');
         expect(env.PLUGIN_DIR).toBe(pluginDir);
 
@@ -141,6 +159,15 @@ describe('WorkerHost', () => {
         delete process.env['QUEUE_HMAC_SECRET'];
         delete process.env['PLUGIN_CAPABILITY_SECRET'];
         delete process.env['PLUGIN_INSTALL_RECORD_SECRET'];
+        delete process.env['INTERLINK_AUTH_KEY'];
+        delete process.env['INTERLINK_JWT_SECRET'];
+        delete process.env['TWITCH_CLIENT_SECRET'];
+        delete process.env['YOUTUBE_API_KEY'];
+        delete process.env['TRANSLATION_API_KEY'];
+        delete process.env['HEALTH_AUTH_TOKEN'];
+        delete process.env['ADMIN_AUTH_TOKENS'];
+        delete process.env['APOLLO_SOCKET_TOKEN'];
+        delete process.env['DISCORD_TOKEN'];
     });
 
     it('should set resource limits on the forked process', async() => {
