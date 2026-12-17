@@ -2,7 +2,7 @@
 # Dockerfile for Apollo Discord Bot
 # Optimized for fast builds with BuildKit cache mounts
 
-FROM node:26.15.0-alpine
+FROM node:26.15.1-alpine
 
 # Install build dependencies for better-sqlite3 + sandbox helper + pnpm in one layer
 RUN apk add --no-cache python3 make g++ sqlite-dev linux-headers bubblewrap && \

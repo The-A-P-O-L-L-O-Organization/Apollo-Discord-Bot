@@ -25,7 +25,7 @@ This guide covers every supported way to install and run Apollo: local single-in
 
 ### Required for every install
 
-- Node.js 26.15.0 or later (`node --version`)
+- Node.js 26.15.1 or later (`node --version`)
 - pnpm 12.28.0 or later (`pnpm --version`)
 - Git
 - A Discord application with bot token and client ID

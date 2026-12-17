@@ -38,7 +38,7 @@ For bugs, include expected versus actual behavior, reproduction commands, releva
 
 ### Prerequisites
 
-- Node.js 26.15.0 or later
+- Node.js 26.15.1 or later
 - pnpm 12.28.0 or later
 - Git
 - Docker and Docker Compose for infrastructure-dependent work
