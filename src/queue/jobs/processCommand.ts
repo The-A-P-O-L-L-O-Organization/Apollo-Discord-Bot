@@ -9,7 +9,7 @@ import { pathToFileURL } from 'url';
 import { randomBytes, createHmac, timingSafeEqual } from 'node:crypto';
 import { config } from '../../config/config.js';
 import RemoteInteraction from '../remoteInteraction.js';
-import { serializeInteraction } from '../serializeInteraction.js';
+import { serializeInteraction, serializeInteractionForWorker } from '../serializeInteraction.js';
 import { registerHandler } from '../jobHandler.js';
 import { createQueue } from '../queue.js';
 import { recordCommand, recordCommandDuration, recordError, queueJobsTotal, recordQueueEnqueue } from '../../utils/metrics.js';
@@ -23,6 +23,7 @@ import { currentTraceparent, runWithExtractedTrace } from '../../observability/t
 import { WorkerHost } from '../../core/worker/workerHost.js';
 import { createRequest, isResponse } from '../../core/worker/rpc.js';
 import { readFileSync } from 'node:fs';
+import { createHostCallDeps } from '../../core/worker/hostCallDeps.js';
 
 export const JobNames = {
     PROCESS_COMMAND: 'process-command'
@@ -32,7 +33,34 @@ let rest: REST | null = null;
 let workerPluginHost: WorkerHost | null = null;
 
 export function getWorkerPluginHost(): WorkerHost {
-    workerPluginHost ??= new WorkerHost();
+    if (!workerPluginHost) {
+        workerPluginHost = new WorkerHost();
+        workerPluginHost.setHostCallDeps(createHostCallDeps({
+            sendMessage: async ({ channelId, content, embeds, replyToMessageId }) => {
+                const r = getRest();
+                const body: Record<string, unknown> = {};
+                if (typeof content === 'string') {
+                    body['content'] = content;
+                }
+                if (Array.isArray(embeds)) {
+                    body['embeds'] = embeds;
+                }
+                if (typeof replyToMessageId === 'string') {
+                    body['message_reference'] = { message_id: replyToMessageId };
+                }
+                const sent = await r.post(`/channels/${channelId}/messages`, { body }) as { id?: string; channel_id?: string };
+                return { id: String(sent.id ?? ''), channelId: String(sent.channel_id ?? channelId) };
+            },
+            commandReply: async ({ channelId, content }) => {
+                if (!channelId || typeof content !== 'string') {
+                    throw new Error('commandReply requires channelId and content');
+                }
+                const r = getRest();
+                const sent = await r.post(`/channels/${channelId}/messages`, { body: { content } }) as { id?: string; channel_id?: string };
+                return { id: String(sent.id ?? ''), channelId: String(sent.channel_id ?? channelId) };
+            }
+        }));
+    }
     return workerPluginHost;
 }
 
@@ -70,6 +98,16 @@ function waitForWorkerResponse(host: WorkerHost, correlationId: string, timeoutM
     });
 }
 
+async function sendWorkerRequest(host: WorkerHost, pluginId: string, method: string, payload: unknown): Promise<{ ok: boolean; error?: string; [key: string]: unknown }> {
+    const req = createRequest(pluginId, method, payload);
+    const pending = waitForWorkerResponse(host, req.correlationId);
+    const sent = host.send(pluginId, req);
+    if (!sent) {
+        throw new Error(`Failed to send worker request: ${method}`);
+    }
+    return pending;
+}
+
 export async function executeWorkerPluginCommand(pluginId: string, commandName: string, interaction: RemoteInteraction): Promise<boolean> {
     const cwd = process.cwd();
     const pluginDir = path.join(cwd, 'data', 'plugins', pluginId);
@@ -91,28 +129,29 @@ export async function executeWorkerPluginCommand(pluginId: string, commandName: 
             return false;
         }
 
-        const loadReq = createRequest(pluginId, 'lifecycle:load', {});
-        const loadP = waitForWorkerResponse(host, loadReq.correlationId);
-        host.send(pluginId, loadReq);
-        await loadP;
+        const loadResult = await sendWorkerRequest(host, pluginId, 'lifecycle:load', {});
+        if (!loadResult.ok) {
+            throw new Error(loadResult.error ?? 'Worker plugin load failed');
+        }
+        const enableResult = await sendWorkerRequest(host, pluginId, 'lifecycle:enable', {});
+        if (!enableResult.ok) {
+            throw new Error(enableResult.error ?? 'Worker plugin enable failed');
+        }
 
-        const runReq = createRequest(pluginId, 'command:run', {
+        const runResult = await sendWorkerRequest(host, pluginId, 'command:run', {
             command: commandName,
-            interaction: {
-                id: (interaction as unknown as { id?: unknown }).id ?? null,
-                commandName,
-                guildId: interaction.guildId ?? null,
-                channelId: interaction.channelId ?? null,
-                userId: interaction.user?.id ?? null,
-                locale: (interaction as unknown as { locale?: unknown }).locale ?? null,
-                options: (interaction as unknown as { options?: unknown }).options ?? null
-            }
+            interaction: serializeInteractionForWorker(interaction, commandName)
         });
-        const runP = waitForWorkerResponse(host, runReq.correlationId);
-        host.send(pluginId, runReq);
-        const result = await runP;
-        if (!result.ok) {
-            throw new Error(result.error ?? 'Worker plugin command failed');
+        if (!runResult.ok) {
+            throw new Error(runResult.error ?? 'Worker plugin command failed');
+        }
+        const disableResult = await sendWorkerRequest(host, pluginId, 'lifecycle:disable', {});
+        if (!disableResult.ok) {
+            throw new Error(disableResult.error ?? 'Worker plugin disable failed');
+        }
+        const unloadResult = await sendWorkerRequest(host, pluginId, 'lifecycle:unload', {});
+        if (!unloadResult.ok) {
+            throw new Error(unloadResult.error ?? 'Worker plugin unload failed');
         }
         return true;
     } finally {

@@ -24,77 +24,97 @@ function real(p: string): string {
     try { return realpathSync(p); } catch { return path.resolve(p); }
 }
 
+function pushRoBind(args: string[], src: string, dest: string = src): void {
+    args.push('--ro-bind', src, dest);
+}
+
+function pushRoBindIfExists(args: string[], src: string, dest: string = src): void {
+    if (existsSync(src)) {
+        pushRoBind(args, src, dest);
+    }
+}
+
+function collectNodeRuntimeBinds(nodePath: string): string[] {
+    const binds = new Set<string>();
+    const nodeDir = path.dirname(nodePath);
+    binds.add(nodeDir);
+
+    const resolved = real(nodePath);
+    binds.add(path.dirname(resolved));
+
+    const fnmDir = process.env['FNM_DIR'];
+    if (fnmDir) {
+        binds.add(real(fnmDir));
+    }
+    const nvmDir = process.env['NVM_DIR'];
+    if (nvmDir) {
+        binds.add(real(nvmDir));
+    }
+
+    return [...binds].filter((p) => existsSync(p));
+}
+
 export function buildBwrapArgs(opts: SandboxLaunchOptions): string[] {
     const nodePath = real(process.execPath);
-    const cwd = real(process.cwd());
     const pluginDir = real(opts.pluginDir);
+    const workerChildPath = real(opts.workerChildPath);
+    const cwd = real(process.cwd());
+    const workerChildDir = path.dirname(workerChildPath);
+    const helper = real(opts.sandboxHelperPath ?? path.join(cwd, 'bin', 'sandbox-helper'));
+    const useHelper = existsSync(helper);
 
     const args: string[] = [
         '--die-with-parent',
         '--new-session',
         '--unshare-pid',
         '--unshare-ipc',
-        '--unshare-uts',
+        '--unshare-uts'
     ];
     if (opts.networkIsolation !== false) {
         args.push('--unshare-net');
     }
+
+    // Minimal read-only runtime filesystem. No host root bind.
+    for (const systemDir of ['/usr', '/lib', '/lib64', '/bin', '/sbin', '/etc/alternatives', '/etc/ssl', '/etc/pki']) {
+        pushRoBindIfExists(args, systemDir);
+    }
+
+    // Node runtime (supports fnm/nvm/home-installed node paths outside /usr).
+    for (const bindPath of collectNodeRuntimeBinds(nodePath)) {
+        pushRoBind(args, bindPath);
+    }
+
+    // Provide a minimal view of the project root: only src/, node_modules/, package files, and plugin dir.
+    // Repo root itself is a tmpfs to avoid exposing .env/.git/data.
+    args.push('--tmpfs', cwd);
+    pushRoBindIfExists(args, path.join(cwd, 'src'));
+    pushRoBindIfExists(args, path.join(cwd, 'node_modules'));
+    pushRoBindIfExists(args, path.join(cwd, 'package.json'));
+    pushRoBindIfExists(args, path.join(cwd, 'tsconfig.json'));
+    pushRoBind(args, pluginDir);
+    if (!workerChildDir.startsWith(path.join(cwd, 'src'))) {
+        pushRoBind(args, workerChildDir);
+    }
+
+    // Helper binary if used (may live outside workerChildDir).
+    if (useHelper) {
+        pushRoBind(args, helper);
+    }
+
+
     args.push(
-        '--ro-bind', '/', '/',
-        '--remount-ro', '/',
         '--proc', '/proc',
         '--dev', '/dev',
         '--tmpfs', '/tmp',
         '--tmpfs', '/var/tmp',
-        '--chdir', cwd,
+        '--chdir', cwd
     );
 
-    // Mask sensitive project files/dirs even though host root is ro-bound.
-    try {
-        for (const name of readdirSync(cwd)) {
-            if (name === '.env' || name.startsWith('.env.')) {
-                const p = path.join(cwd, name);
-                if (existsSync(p)) args.push('--bind', '/dev/null', p);
-            }
-        }
-    } catch {
-        // best-effort fallback
-        for (const name of ['.env', '.env.local', '.env.production', '.env.development', '.env.test']) {
-            const p = path.join(cwd, name);
-            if (existsSync(p)) args.push('--bind', '/dev/null', p);
-        }
-    }
+    const command = useHelper
+        ? [helper, '--cwd', cwd, '--plugin-dir', pluginDir, '--', nodePath, ...opts.execArgv, workerChildPath]
+        : [nodePath, ...opts.execArgv, workerChildPath];
 
-    // Hide runtime data (db/logs/install records) but keep the target plugin dir readable.
-    const dataDir = path.join(cwd, 'data');
-    if (existsSync(dataDir)) {
-        args.push('--tmpfs', dataDir);
-        if (pluginDir.startsWith(dataDir) && existsSync(pluginDir)) {
-            args.push('--ro-bind', pluginDir, pluginDir);
-        }
-    }
-
-    // Hide .git and coverage
-    for (const name of ['.git', 'coverage']) {
-        const p = path.join(cwd, name);
-        if (existsSync(p)) args.push('--tmpfs', p);
-    }
-
-    // Ensure node binary path is available (usually under /usr or fnm home; / is already bound)
-    if (!existsSync(nodePath)) {
-        args.push('--ro-bind', path.dirname(process.execPath), path.dirname(process.execPath));
-    }
-
-    const helper = opts.sandboxHelperPath ?? path.join(cwd, 'bin', 'sandbox-helper');
-    const helperReal = real(helper);
-    const useHelper = existsSync(helperReal);
-    if (useHelper) {
-        // helper is under ro-bound / already; ensure it's executable path is visible
-        if (!helperReal.startsWith(cwd)) args.push('--ro-bind', helperReal, helperReal);
-        args.push('--', helperReal, '--cwd', cwd, '--plugin-dir', pluginDir, '--', nodePath, ...opts.execArgv, real(opts.workerChildPath));
-    } else {
-        args.push('--', nodePath, ...opts.execArgv, real(opts.workerChildPath));
-    }
+    args.push('--', ...command);
     return args;
 }
 

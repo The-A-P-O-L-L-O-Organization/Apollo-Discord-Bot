@@ -338,7 +338,7 @@ export default {
 5. `onDisable` stops background work; `onUnload` releases EventBus handles
 6. `CommandSync` reconciles slash commands with Discord
 
-Built-in plugins are hash-pinned in `plugin-manifest.json` and verified at startup. Installed third-party plugins are verified as signed/trusted archives, recorded in an install record, re-verified before runtime load/reload, and run in child processes with host-authoritative RPC. Sandbox backend selection is fail-closed and OS-enforced containment is not yet proven; third-party plugins are blocked in production unless explicitly enabled after isolation controls are verified.
+Built-in plugins are hash-pinned in `plugin-manifest.json` and verified at startup. Installed third-party plugins are verified as signed/trusted archives, recorded in an install record (HMAC-authenticated when an install-record secret is configured; required in production), re-verified before runtime load/reload, and run in child processes with host-authoritative RPC. The bwrap backend uses a minimal read-only mount set (no host root bind), unshares pid/ipc/uts and network namespaces, and fails closed when required network isolation is unavailable. Resource limits (cgroups/rlimits) and Landlock/seccomp are policy-dependent and must be verified on the target OS; the sandbox is not described as a complete security boundary. Third-party plugins are blocked in production unless explicitly enabled after isolation controls are verified.
 
 ## Internationalization
 

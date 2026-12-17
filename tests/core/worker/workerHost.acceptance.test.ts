@@ -42,6 +42,9 @@ describe('WorkerHost acceptance (Phase 2/3/4 evidence)', () => {
         process.env['NODE_ENV'] = 'test';
         process.env['APOLLO_WORKER_SANDBOX'] = 'process';
         process.env['ALLOW_UNSAFE_WORKER_SANDBOX'] = '1';
+        delete process.env['PLUGIN_INSTALL_RECORD_SECRET'];
+        delete process.env['PLUGIN_CAPABILITY_SECRET'];
+        delete process.env['QUEUE_HMAC_SECRET'];
         pluginDir = makePlugin(baseDir, pluginId, ['api:sendMessage', 'api:getOwnConfig', 'api:setOwnConfig', 'api:commandReply', 'api:i18n']);
         fork = vi.fn().mockReturnValue({ send: vi.fn(), on: vi.fn(), kill: vi.fn(), pid: 12345 });
         host = new WorkerHost({
@@ -67,6 +70,25 @@ describe('WorkerHost acceptance (Phase 2/3/4 evidence)', () => {
         process.env['ENCRYPTION_KEY'] = 'enc';
         process.env['REDIS_PASSWORD'] = 'redis';
         process.env['DATABASE_URL'] = 'postgres://x';
+        const pluginJs = 'export default class {}';
+        const pluginJson = JSON.stringify({ id: pluginId, capabilities: ['api:sendMessage', 'api:getOwnConfig', 'api:setOwnConfig', 'api:commandReply', 'api:i18n'], entry: 'plugin.js' });
+        const hash = (content: string) => createHash('sha256').update(content).digest('hex');
+        writeInstallRecord(baseDir, {
+            pluginId,
+            version: '1.0.0',
+            sourceUrl: 'file:///tmp/demo.zip',
+            installedAt: new Date().toISOString(),
+            archiveSha256: null,
+            manifestSha256: 'test',
+            signer: null,
+            keyId: null,
+            files: {
+                'plugin.js': hash(pluginJs),
+                'plugin.json': hash(pluginJson)
+            },
+            entry: 'plugin.js',
+            capabilities: ['api:sendMessage', 'api:getOwnConfig', 'api:setOwnConfig', 'api:commandReply', 'api:i18n']
+        });
         const childSend = vi.fn();
         fork.mockReturnValue({ send: childSend, on: vi.fn(), kill: vi.fn(), pid: 12345 });
 

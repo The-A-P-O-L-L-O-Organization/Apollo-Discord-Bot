@@ -20,6 +20,7 @@ import { CommandSync } from './CommandSync.js';
 import { BuiltinPluginLoader } from './BuiltinPluginLoader.js';
 import { getData, setData } from '../utils/db.js';
 import i18next from 'i18next';
+import { createHostCallDeps } from './worker/hostCallDeps.js';
 
 const ALL_PLUGIN_CAPABILITIES = [
     'events:ready',
@@ -83,6 +84,7 @@ export default class PluginManager {
     private _builtinLoader = new BuiltinPluginLoader();
 
     private _restartTimers: Map<string, NodeJS.Timeout>;
+    private _restartAttempts: Map<string, { count: number; windowStartedAt: number }>;
     private _pluginStates: Map<string, PluginRuntimeState>;
 
     constructor(client: TypedClient, bus: EventBusImpl) {
@@ -95,6 +97,7 @@ export default class PluginManager {
         this.workerHost = new WorkerHost();
         this._capabilityIndex = new Map();
         this._restartTimers = new Map();
+        this._restartAttempts = new Map();
         this._pluginStates = new Map();
 
         // Initialize modular components - using type assertions to satisfy structural typing
@@ -115,48 +118,37 @@ export default class PluginManager {
             });
         }
         if (typeof anyHost.setHostCallDeps === 'function') {
-        this.workerHost.setHostCallDeps({
-            sendMessage: async ({ channelId, content, embeds, replyToMessageId }) => {
-                const channel = await this.client.channels.fetch(channelId);
-                if (!channel || !('send' in channel) || typeof (channel as { send?: unknown }).send !== 'function') {
-                    throw new Error('Channel not sendable');
+            this.workerHost.setHostCallDeps(createHostCallDeps({
+                sendMessage: async ({ channelId, content, embeds, replyToMessageId }) => {
+                    const channel = await this.client.channels.fetch(channelId);
+                    if (!channel || !('send' in channel) || typeof (channel as { send?: unknown }).send !== 'function') {
+                        throw new Error('Channel not sendable');
+                    }
+                    const payload: Record<string, unknown> = {};
+                    if (typeof content === 'string') {
+                        payload['content'] = content;
+                    }
+                    if (Array.isArray(embeds)) {
+                        payload['embeds'] = embeds;
+                    }
+                    if (typeof replyToMessageId === 'string') {
+                        payload['reply'] = { messageReference: replyToMessageId };
+                    }
+                    const sent = await (channel as { send: (p: Record<string, unknown>) => Promise<{ id: string; channelId: string }> }).send(payload);
+                    return { id: sent.id, channelId: sent.channelId };
+                },
+                commandReply: async ({ channelId, content }) => {
+                    if (!channelId || typeof content !== 'string') {
+                        throw new Error('commandReply requires channelId and content');
+                    }
+                    const channel = await this.client.channels.fetch(channelId);
+                    if (!channel || !('send' in channel) || typeof (channel as { send?: unknown }).send !== 'function') {
+                        throw new Error('Channel not sendable');
+                    }
+                    const sent = await (channel as { send: (p: Record<string, unknown>) => Promise<{ id: string; channelId: string }> }).send({ content });
+                    return { id: sent.id, channelId: sent.channelId };
                 }
-                const payload: Record<string, unknown> = {};
-                if (typeof content === 'string') payload['content'] = content;
-                if (Array.isArray(embeds)) payload['embeds'] = embeds;
-                if (typeof replyToMessageId === 'string') payload['reply'] = { messageReference: replyToMessageId };
-                const sent = await (channel as { send: (p: Record<string, unknown>) => Promise<{ id: string; channelId: string }> }).send(payload);
-                return { id: sent.id, channelId: sent.channelId };
-            },
-            getOwnConfig: async (pluginId: string) => {
-                const store = await getData('plugin_runtime_config');
-                const all = (store && typeof store === 'object') ? (store as Record<string, unknown>) : {};
-                const value = all[pluginId];
-                return (value && typeof value === 'object' && !Array.isArray(value)) ? value as Record<string, unknown> : {};
-            },
-            setOwnConfig: async (pluginId: string, pluginConfig: Record<string, unknown>) => {
-                const store = await getData('plugin_runtime_config');
-                const all = (store && typeof store === 'object') ? { ...(store as Record<string, unknown>) } : {};
-                all[pluginId] = pluginConfig;
-                await setData('plugin_runtime_config', all);
-                return pluginConfig;
-            },
-            commandReply: async ({ channelId, content }) => {
-                if (!channelId || typeof content !== 'string') {
-                    throw new Error('commandReply requires channelId and content');
-                }
-                const channel = await this.client.channels.fetch(channelId);
-                if (!channel || !('send' in channel) || typeof (channel as { send?: unknown }).send !== 'function') {
-                    throw new Error('Channel not sendable');
-                }
-                const sent = await (channel as { send: (p: Record<string, unknown>) => Promise<{ id: string; channelId: string }> }).send({ content });
-                return { id: sent.id, channelId: sent.channelId };
-            },
-            i18n: async ({ key, locale, ns, vars, count }) => {
-                const fixed = i18next.getFixedT(locale ?? 'en-US', ns ?? 'common');
-                return fixed(key, { ...(vars ?? {}), ...(typeof count === 'number' ? { count } : {}) });
-            }
-        });
+            }));
         }
     }
 
@@ -207,27 +199,56 @@ export default class PluginManager {
     }
 
     private scheduleWorkerRestart(pluginId: string): void {
-        if (this.workerHost.isDisabled(pluginId)) return;
+        if (this.workerHost.isDisabled(pluginId)) {
+            return;
+        }
         const info = this.installedPlugins.get(pluginId);
-        if (!info || info.origin !== 'installed' || info.userDisabled) return;
-        if (this._restartTimers.has(pluginId)) return;
+        if (!info || info.origin !== 'installed' || info.userDisabled) {
+            return;
+        }
+        if (this._restartTimers.has(pluginId)) {
+            return;
+        }
+        const now = Date.now();
+        const windowMs = 5 * 60 * 1000;
+        const maxAttempts = 5;
+        const state = this._restartAttempts.get(pluginId) ?? { count: 0, windowStartedAt: now };
+        if (now - state.windowStartedAt > windowMs) {
+            state.count = 0;
+            state.windowStartedAt = now;
+        }
+        if (state.count >= maxAttempts) {
+            logger.error({ pluginId, attempts: state.count, windowMs, msg: '[PluginManager] Worker restart limit exceeded; disabling plugin' });
+            this.workerHost.disablePlugin(pluginId);
+            void this.disablePlugin(pluginId).catch((err) => {
+                logger.error({ err, pluginId, msg: '[PluginManager] Failed to disable plugin after restart limit' });
+            });
+            return;
+        }
+        state.count += 1;
+        this._restartAttempts.set(pluginId, state);
         const delay = this.workerHost.getBackoffMs(pluginId);
         const timer = setTimeout(() => {
             void (async () => {
                 this._restartTimers.delete(pluginId);
                 const current = this.installedPlugins.get(pluginId);
-                if (this.workerHost.isDisabled(pluginId) || !current || current.userDisabled) return;
+                if (this.workerHost.isDisabled(pluginId) || !current || current.userDisabled) {
+                    return;
+                }
                 try {
-                    logger.warn({ pluginId, delay, msg: '[PluginManager] Restarting crashed worker plugin' });
+                    logger.warn({ pluginId, delay, attempt: state.count, msg: '[PluginManager] Restarting crashed worker plugin' });
                     await this.reloadPlugin(pluginId);
                     this.workerHost.clearCrashHistory(pluginId);
+                    this._restartAttempts.delete(pluginId);
                 } catch (err) {
                     logger.error({ err, pluginId, msg: '[PluginManager] Worker restart failed' });
                     this.scheduleWorkerRestart(pluginId);
                 }
             })();
         }, delay);
-        if (typeof timer.unref === 'function') timer.unref();
+        if (typeof timer.unref === 'function') {
+            timer.unref();
+        }
         this._restartTimers.set(pluginId, timer);
     }
 
@@ -406,10 +427,7 @@ export default class PluginManager {
             (plugin as unknown as { enabled: boolean }).enabled = true;
             await proxy.getCommands();
             info.commandNames = this.registerWorkerCommands(id, proxy);
-            for (const cap of info.worker?.granted ?? []) {
-                if (!this._capabilityIndex.has(cap)) this._capabilityIndex.set(cap, new Set());
-                this._capabilityIndex.get(cap)!.add(id);
-            }
+            this.registerWorkerCapabilities(id, info.worker?.granted);
             info.userDisabled = false;
             await this.setPluginDisabledState(id, false).catch(() => undefined);
             this.setPluginState(id, 'active');
@@ -451,10 +469,8 @@ export default class PluginManager {
 
         const info = this.installedPlugins.get(id);
         if (info) info.userDisabled = true;
-        if (info?.origin === 'installed' && info.worker) {
-            for (const cap of info.worker.granted) {
-                this._capabilityIndex.get(cap)?.delete(id);
-            }
+        if (info?.origin === 'installed') {
+            this.unregisterWorkerCapabilities(id, info.worker?.granted);
         }
         await this.setPluginDisabledState(id, true).catch(() => undefined);
         this.setPluginState(id, 'disabled');
@@ -476,6 +492,7 @@ export default class PluginManager {
             }
             const restartTimer = this._restartTimers?.get(id);
             if (restartTimer) { clearTimeout(restartTimer); this._restartTimers?.delete(id); }
+            this.unregisterWorkerCapabilities(id, info.worker?.granted);
             this.workerHost.terminateWorker(id);
             this.plugins.delete(id);
             this._pluginRegistry.delete(id);
@@ -587,9 +604,34 @@ export default class PluginManager {
         return names;
     }
 
+    private registerWorkerCapabilities(pluginId: string, granted: string[] | undefined): void {
+        for (const cap of granted ?? []) {
+            if (!this._capabilityIndex.has(cap)) {
+                this._capabilityIndex.set(cap, new Set());
+            }
+            this._capabilityIndex.get(cap)!.add(pluginId);
+        }
+    }
+
+    private unregisterWorkerCapabilities(pluginId: string, granted?: string[]): void {
+        const caps = granted ?? Array.from(this._capabilityIndex.keys());
+        for (const cap of caps) {
+            const set = this._capabilityIndex.get(cap);
+            if (!set) {
+                continue;
+            }
+            set.delete(pluginId);
+            if (set.size === 0) {
+                this._capabilityIndex.delete(cap);
+            }
+        }
+    }
+
     private unregisterPluginCommands(pluginId: string): void {
         const commands = this.client.commands;
-        if (!commands) return;
+        if (!commands) {
+            return;
+        }
         for (const [name, command] of commands.entries()) {
             const record = command as { pluginId?: unknown };
             if (record?.pluginId === pluginId) {
@@ -635,16 +677,21 @@ export default class PluginManager {
         proxy.setDirectory(dir);
         this.plugins.set(pluginId, proxy as unknown as PluginBase);
         this.installedPlugins.set(pluginId, { origin: 'installed', dir, worker, proxy, commandNames: [], userDisabled: false, dependencies: manifest.dependencies ?? [], state: 'starting' });
+        this.registerWorkerCapabilities(pluginId, worker.granted);
         await proxy.onLoad();
         proxy.loaded = true;
         this.setPluginState(pluginId, 'loaded');
         await proxy.getCommands();
         const commandNames = this.registerWorkerCommands(pluginId, proxy);
         const info = this.installedPlugins.get(pluginId);
-        if (info) info.commandNames = commandNames;
+        if (info) {
+            info.commandNames = commandNames;
+            info.worker = worker;
+        }
         this.setPluginState(pluginId, 'starting');
         await proxy.onEnable();
         proxy.enabled = true;
+        this.registerWorkerCapabilities(pluginId, worker.granted);
         this.setPluginState(pluginId, 'active');
         await this._syncDiscordCommands();
         return worker;
@@ -682,6 +729,7 @@ export default class PluginManager {
             if (this.isEnabled(id)) {
                 await this.disablePlugin(id).catch(() => undefined);
             }
+            this.unregisterWorkerCapabilities(id, info?.worker?.granted);
             this.unregisterPluginCommands(id);
             this.workerHost.terminateWorker(id);
             this.plugins.delete(id);
@@ -689,6 +737,7 @@ export default class PluginManager {
             this._pluginRegistry.delete(id);
             this.installedPlugins.delete(id);
         } else {
+            this.unregisterWorkerCapabilities(id, info?.worker?.granted);
             this.unregisterPluginCommands(id);
         }
 

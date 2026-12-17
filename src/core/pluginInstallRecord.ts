@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { assertValidPluginId } from './pluginIdentity.js';
 
 export interface PluginInstallRecord {
@@ -15,6 +15,7 @@ export interface PluginInstallRecord {
     files: Record<string, string>;
     entry: string;
     capabilities: string[];
+    recordHmac?: string;
 }
 
 export function installRecordPath(baseDir: string, pluginId: string): string {
@@ -22,11 +23,42 @@ export function installRecordPath(baseDir: string, pluginId: string): string {
     return join(baseDir, '.install-records', `${safeId}.json`);
 }
 
+function installRecordSecret(): string | undefined {
+    const secret = process.env['PLUGIN_INSTALL_RECORD_SECRET'] ?? process.env['PLUGIN_CAPABILITY_SECRET'] ?? process.env['QUEUE_HMAC_SECRET'];
+    if (typeof secret === 'string' && secret.length > 0) {
+        return secret;
+    }
+    return undefined;
+}
+
+function canonicalInstallRecord(record: PluginInstallRecord): string {
+    const normalized: PluginInstallRecord = {
+        pluginId: record.pluginId,
+        version: record.version,
+        sourceUrl: record.sourceUrl,
+        installedAt: record.installedAt,
+        archiveSha256: record.archiveSha256,
+        manifestSha256: record.manifestSha256,
+        signer: record.signer,
+        keyId: record.keyId,
+        files: Object.fromEntries(Object.entries(record.files).sort(([a], [b]) => a.localeCompare(b))),
+        entry: record.entry,
+        capabilities: [...record.capabilities]
+    };
+    return JSON.stringify(normalized);
+}
+
+function computeInstallRecordHmac(record: PluginInstallRecord, secret: string): string {
+    return createHmac('sha256', secret).update(canonicalInstallRecord(record)).digest('hex');
+}
+
 export function writeInstallRecord(baseDir: string, record: PluginInstallRecord): string {
     assertValidPluginId(record.pluginId, 'install record plugin id');
     const filePath = installRecordPath(baseDir, record.pluginId);
     mkdirSync(dirname(filePath), { recursive: true });
-    writeFileSync(filePath, JSON.stringify(record, null, 2) + '\n', 'utf8');
+    const secret = installRecordSecret();
+    const toWrite = secret ? { ...record, recordHmac: computeInstallRecordHmac(record, secret) } : { ...record };
+    writeFileSync(filePath, JSON.stringify(toWrite, null, 2) + '\n', 'utf8');
     return filePath;
 }
 
@@ -45,7 +77,25 @@ export function readInstallRecord(baseDir: string, pluginId: string): PluginInst
     if (!raw['files'] || typeof raw['files'] !== 'object') {
         throw new Error(`Install record missing file inventory for ${pluginId}`);
     }
-    return raw as unknown as PluginInstallRecord;
+    const record = raw as unknown as PluginInstallRecord;
+    const secret = installRecordSecret();
+    const provided = typeof raw['recordHmac'] === 'string' ? raw['recordHmac'] : '';
+    if (secret) {
+        if (!provided) {
+            throw new Error(`Install record missing integrity signature for ${pluginId}`);
+        }
+        const expected = computeInstallRecordHmac(record, secret);
+        const a = Buffer.from(provided, 'hex');
+        const b = Buffer.from(expected, 'hex');
+        if (a.length !== b.length || !timingSafeEqual(a, b)) {
+            throw new Error(`Install record integrity signature mismatch for ${pluginId}`);
+        }
+    } else if (provided) {
+        throw new Error(`Install record integrity signature cannot be verified for ${pluginId}`);
+    } else if (process.env['NODE_ENV'] === 'production') {
+        throw new Error(`Install record integrity signature is required for ${pluginId}`);
+    }
+    return record;
 }
 
 export function hashBufferSha256(buffer: Buffer): string {

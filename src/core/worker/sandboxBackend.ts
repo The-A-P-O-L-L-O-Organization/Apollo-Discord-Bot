@@ -1,5 +1,6 @@
 import { assertValidPluginId } from '../pluginIdentity.js';
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { release } from 'node:os';
 
 export type SandboxBackendName = 'none' | 'process' | 'bwrap';
@@ -22,28 +23,40 @@ function hasCommand(cmd: string): boolean {
     return r.status === 0;
 }
 
-export function probeBwrap(): { ok: boolean; reason?: string; details?: Record<string, unknown> } {
-    if (!hasCommand('bwrap')) return { ok: false, reason: 'bwrap not found on PATH' };
-    const base = [
+function probeBaseArgs(): string[] {
+    const args = [
         '--die-with-parent',
         '--new-session',
         '--unshare-pid',
         '--unshare-ipc',
-        '--unshare-uts',
-        '--ro-bind', '/', '/',
-        '--remount-ro', '/',
+        '--unshare-uts'
+    ];
+    for (const dir of ['/usr', '/lib', '/lib64', '/bin', '/sbin']) {
+        if (existsSync(dir)) {
+            args.push('--ro-bind', dir, dir);
+        }
+    }
+    args.push(
         '--proc', '/proc',
         '--dev', '/dev',
         '--tmpfs', '/tmp',
         '--', '/bin/sh', '-c', 'true'
-    ];
+    );
+    return args;
+}
+
+export function probeBwrap(): { ok: boolean; reason?: string; details?: Record<string, unknown> } {
+    if (!hasCommand('bwrap')) {
+        return { ok: false, reason: 'bwrap not found on PATH' };
+    }
+    const base = probeBaseArgs();
     const withNet = spawnSync('bwrap', ['--unshare-net', ...base], { stdio: 'ignore', timeout: 5000 });
     if (withNet.status === 0) {
         return { ok: true, details: { networkIsolation: true } };
     }
     const withoutNet = spawnSync('bwrap', base, { stdio: 'ignore', timeout: 5000 });
     if (withoutNet.status === 0) {
-        return { ok: true, details: { networkIsolation: false, warning: 'net namespace unavailable; bwrap sandbox still enforces mount/pid/ipc/uts/read-only isolation' } };
+        return { ok: true, details: { networkIsolation: false, warning: 'net namespace unavailable; bwrap sandbox can only run without required network isolation' } };
     }
     return {
         ok: false,
@@ -57,7 +70,29 @@ export function linuxKernelVersion(): { major: number; minor: number } | null {
     return { major: Number(m[1]), minor: Number(m[2]) };
 }
 
-export function resolveSandboxBackend(options: SandboxBackendOptions): SandboxBackendDecision {
+function allowUnsafeNoNetns(): boolean {
+    return process.env['NODE_ENV'] !== 'production' && process.env['ALLOW_UNSAFE_WORKER_NO_NETNS'] === '1';
+}
+
+function networkIsolationDecision(probe: { ok: boolean; reason?: string; details?: Record<string, unknown> }): { allowed: boolean; reason?: string } {
+    if (probe.details?.['networkIsolation'] !== false) {
+        return { allowed: true };
+    }
+    if (allowUnsafeNoNetns()) {
+        return { allowed: true };
+    }
+    return {
+        allowed: false,
+        reason: 'bwrap network namespace isolation unavailable (set ALLOW_UNSAFE_WORKER_NO_NETNS=1 only for explicit local non-production development)'
+    };
+}
+
+function supportedSandboxHelperArch(): boolean {
+    return process.arch === 'x64';
+}
+
+export function resolveSandboxBackend(options: SandboxBackendOptions, deps?: { probeBwrap?: typeof probeBwrap }): SandboxBackendDecision {
+    const probeBwrapFn = deps?.probeBwrap ?? probeBwrap;
     assertValidPluginId(options.pluginId, 'sandbox plugin id');
     const requested = (process.env['APOLLO_WORKER_SANDBOX'] ?? 'none').trim().toLowerCase();
     const unsafeProcessAllowed = process.env['ALLOW_UNSAFE_WORKER_SANDBOX'] === '1';
@@ -73,32 +108,49 @@ export function resolveSandboxBackend(options: SandboxBackendOptions): SandboxBa
     }
 
     if (requested === 'bwrap') {
-        const probe = probeBwrap();
+        const probe = probeBwrapFn();
         if (!probe.ok) {
             return { allowed: false, backend: 'bwrap', reason: probe.reason ?? 'bwrap unavailable', enforced: false };
+        }
+        if (!supportedSandboxHelperArch()) {
+            return { allowed: false, backend: 'bwrap', reason: `sandbox helper seccomp policy unsupported on architecture: ${process.arch}`, enforced: false };
+        }
+        const net = networkIsolationDecision(probe);
+        if (!net.allowed) {
+            return { allowed: false, backend: 'bwrap', reason: net.reason, enforced: false, details: probe.details };
         }
         return {
             allowed: true,
             backend: 'bwrap',
             enforced: true,
             details: {
-                isolation: ['mount-namespace', 'pid-namespace', 'ipc-namespace', 'uts-namespace', 'read-only-root', 'no-new-session', 'die-with-parent'],
+                isolation: ['mount-namespace', 'pid-namespace', 'ipc-namespace', 'uts-namespace', 'read-only-rootfs', 'no-new-session', 'die-with-parent', 'network-namespace'],
                 networkIsolation: probe.details?.['networkIsolation'] !== false,
+                seccompArch: process.arch,
+                landlock: 'helper-best-effort',
                 ...(probe.details ?? {})
             }
         };
     }
 
     if (requested === 'auto') {
-        const bwrap = probeBwrap();
+        const bwrap = probeBwrapFn();
         if (bwrap.ok) {
+            if (!supportedSandboxHelperArch()) {
+                return { allowed: false, backend: 'none', enforced: false, reason: `auto sandbox selection rejected bwrap: sandbox helper seccomp policy unsupported on architecture: ${process.arch}`, details: bwrap.details };
+            }
+            const net = networkIsolationDecision(bwrap);
+            if (!net.allowed) {
+                return { allowed: false, backend: 'none', enforced: false, reason: `auto sandbox selection rejected bwrap: ${net.reason ?? 'network isolation unavailable'}`, details: bwrap.details };
+            }
             return {
                 allowed: true,
                 backend: 'bwrap',
                 enforced: true,
                 details: {
-                    isolation: ['mount-namespace', 'pid-namespace', 'ipc-namespace', 'uts-namespace', 'read-only-root', 'no-new-session', 'die-with-parent'],
+                    isolation: ['mount-namespace', 'pid-namespace', 'ipc-namespace', 'uts-namespace', 'read-only-rootfs', 'no-new-session', 'die-with-parent', 'network-namespace'],
                     networkIsolation: bwrap.details?.['networkIsolation'] !== false,
+                    seccompArch: process.arch,
                     ...(bwrap.details ?? {})
                 }
             };

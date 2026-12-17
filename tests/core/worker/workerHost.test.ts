@@ -18,6 +18,9 @@ describe('WorkerHost', () => {
         process.env['NODE_ENV'] = 'test';
         process.env['APOLLO_WORKER_SANDBOX'] = 'process';
         process.env['ALLOW_UNSAFE_WORKER_SANDBOX'] = '1';
+        delete process.env['PLUGIN_INSTALL_RECORD_SECRET'];
+        delete process.env['PLUGIN_CAPABILITY_SECRET'];
+        delete process.env['QUEUE_HMAC_SECRET'];
         pluginDir = join(baseDir, pluginId);
         mkdirSync(pluginDir, { recursive: true });
         const pluginJs = 'export default class {}';
@@ -86,6 +89,26 @@ describe('WorkerHost', () => {
         process.env['ALLOW_UNVERIFIED_PLUGINS'] = '1';
         process.env['QUEUE_HMAC_SECRET'] = 'queue-secret';
         process.env['PLUGIN_CAPABILITY_SECRET'] = 'cap-secret';
+
+        const pluginJs = 'export default class {}';
+        const pluginJson = JSON.stringify({ id: 'demo', capabilities: ['api:sendMessage'], entry: 'plugin.js' });
+        const hash = (content: string) => createHash('sha256').update(content).digest('hex');
+        writeInstallRecord(baseDir, {
+            pluginId,
+            version: '1.0.0',
+            sourceUrl: 'file:///tmp/demo.zip',
+            installedAt: new Date().toISOString(),
+            archiveSha256: null,
+            manifestSha256: 'test',
+            signer: null,
+            keyId: null,
+            files: {
+                'plugin.js': hash(pluginJs),
+                'plugin.json': hash(pluginJson)
+            },
+            entry: 'plugin.js',
+            capabilities: ['api:sendMessage']
+        });
 
         const childSend = vi.fn();
         fork.mockReturnValue({ send: childSend, on: vi.fn(), kill: vi.fn(), pid: 12345 });
@@ -200,6 +223,23 @@ describe('WorkerHost', () => {
 
     it('should return false when sending to a non-existent worker', () => {
         expect(host.send('nonexistent', {} as unknown as RPCMessage)).toBe(false);
+    });
+
+    it('fails closed when cgroup limits are required but unavailable', async() => {
+        process.env['REQUIRE_WORKER_CGROUP_LIMITS'] = '1';
+        const local = new WorkerHost({
+            fork: fork as unknown as WorkerHostOptions['fork'],
+            log: () => {},
+            now: () => 1000,
+            backoff: (attempt) => Math.min(1000 * 2 ** attempt, 60000)
+        });
+        await expect(local.startPlugin({
+            pluginId,
+            dir: pluginDir,
+            capabilities: ['api:sendMessage'],
+            manifest: { id: 'demo', capabilities: ['api:sendMessage'] }
+        })).rejects.toThrow(/cgroup/i);
+        delete process.env['REQUIRE_WORKER_CGROUP_LIMITS'];
     });
 
     it('denies unauthorized host RPC calls from worker', async() => {

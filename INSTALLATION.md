@@ -170,6 +170,11 @@ pnpm dev
 | `GUILD_ID` | unset | Instant guild command sync for development |
 | `SHARD_COUNT` | `1` | Fixed shard total or `auto`; see sharding section |
 | `PLUGIN_DIR` | `./src/plugins` | Plugin directory root (third-party workers use fail-closed child-process boundary) |
+| `APOLLO_WORKER_SANDBOX` | `none` | Third-party worker sandbox backend (`none`, `bwrap`, `auto`, `process` for explicit local dev only) |
+| `ALLOW_UNSAFE_WORKER_SANDBOX` | unset | `1` allows `process` backend only in non-production local development |
+| `ALLOW_UNSAFE_WORKER_NO_NETNS` | unset | `1` allows bwrap without network namespace isolation only in non-production local development |
+| `REQUIRE_WORKER_CGROUP_LIMITS` | production default | Set to `1` to fail closed when cgroup limits cannot be applied; production fails closed by default |
+| `ALLOW_UNSAFE_WORKER_NO_LANDLOCK` | unset | `1` allows sandbox helper to continue when Landlock is unavailable (explicit degraded mode only) |
 | `APOLLO_GUILD_ID` | unset | Guild scope for CLI operations |
 | `APOLLO_SOCKET_PATH` | `./data/apollo.sock` | Unix socket for admin RPC |
 | `APOLLO_SOCKET_TOKEN` | unset | Bearer token for socket authentication |

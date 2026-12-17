@@ -31,9 +31,9 @@ static int apply_seccomp(void) {
     int n = 0;
     /* Load arch */
     filter[n++] = (struct sock_filter)BPF_STMT(BPF_LD|BPF_W|BPF_ABS, offsetof(struct seccomp_data, arch));
-    /* Only apply to x86_64; allow others (should not happen) */
+    /* Fail closed on unsupported architectures. */
     filter[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K, AUDIT_ARCH_X86_64, 1, 0);
-    filter[n++] = (struct sock_filter)BPF_STMT(BPF_RET|BPF_K, SECCOMP_RET_ALLOW);
+    filter[n++] = (struct sock_filter)BPF_STMT(BPF_RET|BPF_K, SECCOMP_RET_KILL_PROCESS);
 
     /* Deny dangerous syscalls */
     int blocked[] = {
@@ -137,9 +137,13 @@ static int apply_landlock(const char *cwd, const char *plugin_dir) {
     int rs = landlock_create_ruleset(&ruleset_attr, sizeof(ruleset_attr), 0);
     if (rs < 0) {
         if (errno == ENOSYS || errno == EOPNOTSUPP) {
-            /* Landlock not available; seccomp/no_new_privs still applied */
-            fprintf(stderr, "landlock unavailable, continuing with seccomp only\n");
-            return 0;
+            const char *allow = getenv("ALLOW_UNSAFE_WORKER_NO_LANDLOCK");
+            if (allow && strcmp(allow, "1") == 0) {
+                fprintf(stderr, "landlock unavailable; continuing in explicit degraded mode (ALLOW_UNSAFE_WORKER_NO_LANDLOCK=1)\n");
+                return 0;
+            }
+            fprintf(stderr, "landlock unavailable; refusing to continue without explicit degraded-mode opt-in\n");
+            return -1;
         }
         perror("landlock_create_ruleset");
         return -1;

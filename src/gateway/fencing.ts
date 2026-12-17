@@ -95,6 +95,7 @@ export class FencingTokenManager {
     private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
     private lost = false;
     private onLost?: () => void;
+    private lastSuccessfulRenewalAt = 0;
 
     constructor(redis: RedisClient, options: FencingTokenOptions) {
         this.redis = redis;
@@ -163,12 +164,27 @@ export class FencingTokenManager {
         }
     }
 
+    private renewalDeadlineMs(): number {
+        const safetyMargin = Math.min(Math.floor(this.ttlMs / 2), Math.max(1000, Math.floor(this.ttlMs / 10)));
+        return Math.max(1, this.ttlMs - safetyMargin);
+    }
+
+    private markLost(): void {
+        if (this.lost) {
+            return;
+        }
+        this.lost = true;
+        this.stopHeartbeat();
+        this.onLost?.();
+    }
+
     async startHeartbeat(podId: string, token: number, onLost?: () => void): Promise<() => void> {
         if (this.closed) {
             throw new Error('FencingTokenManager is closed');
         }
         this.onLost = onLost;
         this.lost = false;
+        this.lastSuccessfulRenewalAt = Date.now();
 
         const refresh = async (): Promise<void> => {
             if (this.closed || this.lost) {
@@ -179,12 +195,17 @@ export class FencingTokenManager {
                     ? await this.redis.evalsha(this.heartbeatSha, 1, this.lockKey, podId, token.toString(), this.ttlMs.toString()) as number
                     : await this.redis.eval(HEARTBEAT_SCRIPT, 1, this.lockKey, podId, token.toString(), this.ttlMs.toString()) as number;
                 if (result === 0) {
-                    this.lost = true;
-                    this.stopHeartbeat();
-                    this.onLost?.();
+                    this.markLost();
+                    return;
                 }
+                this.lastSuccessfulRenewalAt = Date.now();
             } catch (err) {
                 logger.error({ err: err as Error }, '[Fencing] Heartbeat failed');
+                const elapsed = Date.now() - this.lastSuccessfulRenewalAt;
+                if (elapsed >= this.renewalDeadlineMs()) {
+                    logger.error({ elapsedMs: elapsed, ttlMs: this.ttlMs }, '[Fencing] Lease renewal deadline exceeded; demoting leader');
+                    this.markLost();
+                }
             }
         };
 

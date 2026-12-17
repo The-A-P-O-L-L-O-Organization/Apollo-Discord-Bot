@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { probeBwrap } from '../../src/core/worker/sandboxBackend.js';
 import { buildBwrapArgs } from '../../src/core/worker/sandboxLauncher.js';
@@ -44,20 +44,23 @@ describe.skipIf(!bwrap.ok)('worker bwrap OS sandbox (integration)', () => {
         const probeArgs = args.slice(0, sep + 1).concat([process.execPath, '-e', script]);
         const r = spawnSync('bwrap', probeArgs, { encoding: 'utf8', timeout: 20000 });
 
+        const hostWriteProof = path.join(cwd, 'bwrap-write-proof');
+        const hostWriteExists = existsSync(hostWriteProof);
         try { rmSync(secretFile, { force: true }); } catch {}
-        try { rmSync(path.join(cwd, 'bwrap-write-proof'), { force: true }); } catch {}
+        try { rmSync(hostWriteProof, { force: true }); } catch {}
         try { rmSync(pluginDir, { recursive: true, force: true }); } catch {}
 
         expect(r.status).toBe(0);
         const out = JSON.parse(r.stdout.trim()) as Record<string, unknown>;
         expect(out['secret'] === 'EACCES' || out['secret'] === 'ENOENT' || out['secret'] === 'EPERM').toBe(true);
-        expect(out['write']).toBe('EROFS');
+        // Host repo root is not bind-mounted (tmpfs overlay). A sandbox-local write must not land on host.
+        expect(hostWriteExists).toBe(false);
         expect(out['tmp']).toBe('WRITABLE');
-        // data dir is tmpfs; plugin dir may be re-bound
+        // Minimal mount: host data dir is not mounted; plugin dir may be explicitly bound.
         if (Array.isArray(out['data'])) {
             expect(out['data']).toContain('plugins');
         } else {
-            expect(['EACCES','ENOENT','EPERM']).toContain(out['data']);
+            expect(['EACCES', 'ENOENT', 'EPERM']).toContain(out['data']);
         }
         if (bwrap.details?.['networkIsolation'] !== false) {
             expect(out['net']).toBe('BLOCKED');

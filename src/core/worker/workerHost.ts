@@ -230,6 +230,12 @@ export class WorkerHost extends EventEmitter {
         if (!sandbox.allowed) {
             throw new Error(`Plugin sandbox unavailable for ${safePluginId}: ${sandbox.reason ?? 'unsupported backend'}`);
         }
+        const sandboxNetworkIsolation = sandbox.details?.['networkIsolation'] !== false;
+        if (sandbox.backend === 'bwrap' && !sandboxNetworkIsolation) {
+            if (process.env['NODE_ENV'] === 'production' || process.env['ALLOW_UNSAFE_WORKER_NO_NETNS'] !== '1') {
+                throw new Error(`Plugin sandbox unavailable for ${safePluginId}: network isolation is required`);
+            }
+        }
 
         const granted = this.getGrantedCapabilities(manifest, capabilities);
         const rawLimits = (manifest.resourceLimits ?? {}) as { memoryMB?: unknown; maxOldGenerationSizeMb?: unknown; cpuPercent?: unknown };
@@ -240,7 +246,19 @@ export class WorkerHost extends EventEmitter {
                 : undefined
         };
 
-        const cgroupPath = await setupCgroup(safePluginId, limits).catch(() => null);
+        const cgroupPath = await setupCgroup(safePluginId, limits).catch((err) => {
+            this._log('cgroup.setup_error', { pluginId: safePluginId, error: err instanceof Error ? err.message : String(err) });
+            return null;
+        });
+        if (!cgroupPath && limits.memoryMB !== undefined) {
+            const requireCgroup = process.env['REQUIRE_WORKER_CGROUP_LIMITS'] === '1' || process.env['NODE_ENV'] === 'production';
+            const msg = { pluginId: safePluginId, memoryMB: limits.memoryMB, cpuPercent: limits.cpuPercent ?? null };
+            if (requireCgroup) {
+                this._log('cgroup.unavailable', msg);
+                throw new Error(`Cgroup resource limits unavailable for plugin ${safePluginId}`);
+            }
+            this._log('cgroup.degraded', msg);
+        }
 
         const memMB = limits.memoryMB;
         const execArgv = ['--import=tsx', `--max-old-space-size=${memMB}`];
@@ -261,7 +279,7 @@ export class WorkerHost extends EventEmitter {
                 workerChildPath,
                 execArgv,
                 env: childEnv,
-                networkIsolation: sandbox.details?.['networkIsolation'] !== false
+                networkIsolation: sandboxNetworkIsolation
             }).child
             : this._fork(workerChildPath, [], {
                 env: childEnv,
@@ -270,7 +288,16 @@ export class WorkerHost extends EventEmitter {
             });
 
         if (cgroupPath && child.pid) {
-            await attachToCgroup(cgroupPath, child.pid);
+            const attached = await attachToCgroup(cgroupPath, child.pid);
+            if (!attached) {
+                this._log('cgroup.attach_failed', { pluginId: safePluginId, cgroupPath, pid: child.pid });
+                const requireCgroup = process.env['REQUIRE_WORKER_CGROUP_LIMITS'] === '1' || process.env['NODE_ENV'] === 'production';
+                if (requireCgroup) {
+                    child.kill('SIGKILL');
+                    await cleanupCgroup(cgroupPath);
+                    throw new Error(`Failed to attach worker ${safePluginId} to cgroup`);
+                }
+            }
         }
 
         const generation = (this._generations.get(safePluginId) ?? 0) + 1;

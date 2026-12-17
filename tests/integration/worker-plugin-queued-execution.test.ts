@@ -18,7 +18,7 @@ describe('queued worker-plugin execution across processes', () => {
         process.env['APOLLO_WORKER_SANDBOX'] = 'process';
         process.env['ALLOW_UNSAFE_WORKER_SANDBOX'] = '1';
         rmSync(pluginDir, { recursive: true, force: true });
-        rmSync(join(root, '.install-records'), { recursive: true, force: true });
+        rmSync(join(root, '.install-records', `${pluginId}.json`), { force: true });
         mkdirSync(pluginDir, { recursive: true });
 
         const pluginJs = `export default class QDemo {\n  static id = 'queued-demo';\n  async onLoad(){}\n  async onEnable(){}\n  async onDisable(){}\n  async onUnload(){}\n  async onCommand(payload) { return { ok: true, output: { seen: payload?.command ?? null } }; }\n}`;
@@ -42,7 +42,7 @@ describe('queued worker-plugin execution across processes', () => {
 
     afterEach(() => {
         rmSync(pluginDir, { recursive: true, force: true });
-        rmSync(join(root, '.install-records'), { recursive: true, force: true });
+        rmSync(join(root, '.install-records', `${pluginId}.json`), { force: true });
         delete process.env['APOLLO_WORKER_SANDBOX'];
         delete process.env['ALLOW_UNSAFE_WORKER_SANDBOX'];
     });

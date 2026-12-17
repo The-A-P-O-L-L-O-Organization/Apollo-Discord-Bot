@@ -1,5 +1,6 @@
 import { createRequest, isResponse, type RPCMessage } from './worker/rpc.js';
 import type { CommandModule } from '../types/shared.js';
+import { serializeInteractionForWorker } from '../queue/serializeInteraction.js';
 
 export interface WorkerProxyChild {
     send(message: RPCMessage): void;
@@ -160,7 +161,10 @@ export class WorkerPluginProxy {
     }
 
     async executeCommand(commandName: string, interaction: unknown): Promise<WorkerRpcResult> {
-        return this.sendRpc('command:run', { command: commandName, interaction });
+        return this.sendRpc('command:run', {
+            command: commandName,
+            interaction: serializeInteractionForWorker(interaction, commandName)
+        });
     }
 
     private ensureListening(): WorkerProxyChild | undefined {

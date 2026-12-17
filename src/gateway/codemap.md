@@ -13,7 +13,7 @@ Elects a single gateway leader with atomic Redis fenced leases so only the leade
 No subdirectories; both modules are top-level files in `src/gateway/`.
 
 ## Design
-- `fencing.ts`: `FencingTokenManager` uses atomic Lua scripts for acquire, renew/heartbeat, and release. Acquire increments a monotonic fencing counter only on successful lock acquisition and stores `{ podId, token }` in the lock key. Renew/release succeed only when owner+token match. Heartbeat reports lease loss via callback.
+- `fencing.ts`: `FencingTokenManager` uses atomic Lua scripts for acquire, renew/heartbeat, and release. Acquire increments a monotonic fencing counter only on successful lock acquisition and stores `{ podId, token }` in the lock key. Renew/release succeed only when owner+token match. Heartbeat tracks last successful renewal and fail-closes (demotes) when renewal uncertainty exceeds the TTL safety deadline; explicit loss (result 0) demotes immediately.
 - `leader.ts`: builds lease managers per global/shard scope and exposes acquire helpers returning a lease handle (`token`, `release`, fencing verification helpers). Lock keys are `apollo:gateway:leader:global` and per-shard keys.
 - Patterns: Leader Election (single gateway owner), Fencing Token (monotonic owner+token lease), Fail-Closed Demotion (lease loss triggers cleanup/exit path in caller).
 

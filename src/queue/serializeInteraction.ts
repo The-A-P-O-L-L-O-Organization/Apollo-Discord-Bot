@@ -1,6 +1,17 @@
 import { encode } from 'msgpackr';
 import type { SerializedInteraction, SerializedCommandOption, SerializedCommandData, SerializedUser, SerializedMember } from '../types/shared.js';
 
+export interface SerializedWorkerInteraction {
+    id: string | null;
+    commandName: string;
+    guildId: string | null;
+    channelId: string | null;
+    userId: string | null;
+    locale: string | null;
+    guildLocale: string | null;
+    options: unknown;
+}
+
 export function serializeInteraction(interaction: {
     id: string;
     token: string;
@@ -73,6 +84,40 @@ function serializeOptionsData(options: { data?: { name: string; type: number; va
         }
         return serialized;
     });
+}
+
+function asStringOrNull(value: unknown): string | null {
+    return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+export function serializeInteractionForWorker(interaction: unknown, commandNameFallback: string): SerializedWorkerInteraction {
+    const source = (interaction && typeof interaction === 'object') ? interaction as Record<string, unknown> : {};
+    const user = (source['user'] && typeof source['user'] === 'object') ? source['user'] as Record<string, unknown> : null;
+    const commandName = typeof source['commandName'] === 'string' && source['commandName'].length > 0
+        ? source['commandName']
+        : commandNameFallback;
+
+    let options: unknown = null;
+    const rawOptions = source['options'];
+    if (rawOptions && typeof rawOptions === 'object') {
+        const optObj = rawOptions as Record<string, unknown>;
+        if (Array.isArray(optObj['data'])) {
+            options = optObj['data'];
+        } else {
+            options = rawOptions;
+        }
+    }
+
+    return {
+        id: asStringOrNull(source['id']),
+        commandName,
+        guildId: asStringOrNull(source['guildId']),
+        channelId: asStringOrNull(source['channelId']),
+        userId: asStringOrNull(user?.['id']) ?? asStringOrNull(source['userId']),
+        locale: asStringOrNull(source['locale']),
+        guildLocale: asStringOrNull(source['guildLocale']),
+        options
+    };
 }
 
 /**

@@ -172,14 +172,49 @@ describe('WorkerPluginProxy', () => {
     });
 
     it('delegates command execution to the worker via command:run', async() => {
-        const interaction = { id: 'interaction-1' };
+        const interaction = { id: 'interaction-1', guildId: 'g1', channelId: 'c1', user: { id: 'u1' }, locale: 'en-US', guildLocale: 'en-US', options: { data: [{ name: 'x', type: 3, value: 'y' }] } };
         const pending = proxy.executeCommand('test', interaction);
         const request = lastRequest(host);
         expect(request.method).toBe('command:run');
-        expect(request.payload).toEqual({ command: 'test', interaction });
+        expect(request.payload).toEqual({
+            command: 'test',
+            interaction: {
+                id: 'interaction-1',
+                commandName: 'test',
+                guildId: 'g1',
+                channelId: 'c1',
+                userId: 'u1',
+                locale: 'en-US',
+                guildLocale: 'en-US',
+                options: [{ name: 'x', type: 3, value: 'y' }]
+            }
+        });
         respondOk(host, { ok: true, output: 'done' });
         const result = await pending;
         expect(result).toMatchObject({ ok: true, output: 'done' });
+    });
+
+    it('sends a plain serialized interaction payload for command execution', async() => {
+        const interaction: Record<string, unknown> = {
+            id: 'i2',
+            commandName: 'ping',
+            guildId: 'g2',
+            channelId: 'c2',
+            user: { id: 'u2' },
+            locale: 'en-US',
+            options: { data: [] }
+        };
+        interaction['self'] = interaction;
+        interaction['fn'] = () => undefined;
+        const pending = proxy.executeCommand('ping', interaction);
+        const request = lastRequest(host);
+        const payload = request.payload as { interaction: Record<string, unknown> };
+        expect(typeof payload.interaction).toBe('object');
+        expect(payload.interaction['fn']).toBeUndefined();
+        expect(payload.interaction['self']).toBeUndefined();
+        expect(payload.interaction['userId']).toBe('u2');
+        respondOk(host, { ok: true });
+        await pending;
     });
 
     it('rejects when the worker never responds within the timeout', async() => {

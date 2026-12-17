@@ -20,7 +20,7 @@ Subdirectories `jobs/` (worker job handlers) and `remote/` (RemoteInteraction re
 
 ## Design
 - `queue.ts`: `createQueue(name)` factory with `Map` cache, msgpackr serializer, shard-aware prefix (`config.shard.queuePrefixBase` plus `shard-<id>` when `SHARD_ID` is set, else `config.queue.prefix`). `JobNames` covers `process-command`, `heavy-operation`, `scheduled-task`, `nsfw:analyze`. Default job options use 3 attempts with exponential backoff. Returns a noop queue when `config.queue.enabled` is false.
-- `serializeInteraction.ts`: flattens a discord.js interaction to `SerializedInteraction` (id, token, commandName, commandId, guild, channel, user, member roles and permissions, options). Keeps the payload minimal and serializable.
+- `serializeInteraction.ts`: flattens a discord.js interaction to `SerializedInteraction` (id, token, commandName, commandId, guild, channel, user, member roles and permissions, options). Also provides `serializeInteractionForWorker()` for canonical plain worker command payloads (no live Discord.js objects). Keeps payloads minimal and serializable.
 - `remoteInteraction.ts`: barrel re-exporting `remote/index.ts` for the previous import path.
 - `remote/interaction.ts`, `remote/options.ts`, `remote/guild.ts`, `remote/channel.ts`, `remote/discordApi.ts`, `remote/index.ts`: lightweight `RemoteInteraction` replica for workers without full discord.js context.
 - `gatewayRouter.ts`: `queueOrRun` decides whether a command runs inline or is enqueued.

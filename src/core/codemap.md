@@ -41,7 +41,7 @@ Subdirectory `worker/` holds third-party plugin child-process boundary code; see
 - `pluginSigstore.ts`: Sigstore signature verification for plugin archives.
 - `pluginDownloader.ts`: HTTPS-only download, hash check, zip extraction with traversal and symlink rejection.
 - `PluginRegistry.ts`: manifest-backed registry with `listAvailable`, `get`, `search`, `reload`.
-- `worker/workerHost.ts`, `worker/workerChild.ts`, `worker/rpc-schemas.ts`: child-process execution boundary for installed third-party plugins with host-authoritative RPC. See `src/core/worker/codemap.md`.
+- `worker/workerHost.ts`, `worker/workerChild.ts`, `worker/rpc-schemas.ts`, `worker/hostCallDeps.ts`: child-process execution boundary for installed third-party plugins with host-authoritative RPC and shared narrow host-call deps. See `src/core/worker/codemap.md`.
 - Patterns: Template Method (`Plugin` base class with `onLoad`/`onEnable`/`onDisable` hooks), Observer/Pub-Sub (`EventBus` on/emit with Redis fan-out), Facade (PluginManager delegating to loader/enabler/disabler helpers), Registry (`PluginRegistry` plus `_capabilityIndex`), Proxy/Sandbox (worker host/child RPC boundary).
 
 ## Flow
