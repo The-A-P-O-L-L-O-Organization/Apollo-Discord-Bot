@@ -3,20 +3,23 @@ import { fork, type ChildProcess } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cpSync, mkdirSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { createRequest } from '../../src/core/worker/rpc.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const childEntry = join(__dirname, '../fixtures/worker-plugins/child-entry.ts');
 const sourceFixtureDir = join(__dirname, '../fixtures/worker-plugins/demo');
-const fixtureDir = join(process.cwd(), 'data', 'plugins', 'demo');
 
 describe('Worker host boundary integration (phase 2)', () => {
     let child: ChildProcess;
     let pending: Map<string, (value: unknown) => void>;
+    let fixtureBase: string;
+    let fixtureDir: string;
 
     beforeAll(async () => {
-        mkdirSync(join(process.cwd(), 'data', 'plugins'), { recursive: true });
-        rmSync(fixtureDir, { recursive: true, force: true });
+        fixtureBase = join(process.cwd(), 'data', 'plugins');
+        fixtureDir = join(fixtureBase, `demo-cap-${randomUUID()}`);
+        mkdirSync(fixtureDir, { recursive: true });
         cpSync(sourceFixtureDir, fixtureDir, { recursive: true });
         child = fork(childEntry, [], {
             execArgv: ['--import', 'tsx'],
@@ -48,7 +51,7 @@ describe('Worker host boundary integration (phase 2)', () => {
             child.once('spawn', resolve);
             child.once('error', reject);
         });
-    });
+    }, 60000);
 
     afterAll(() => {
         child.kill();
@@ -68,7 +71,7 @@ describe('Worker host boundary integration (phase 2)', () => {
         expect(loadResult.ok).toBe(true);
         const enableResult = await rpc('lifecycle:enable', {});
         expect(enableResult.ok).toBe(true);
-    });
+    }, 60000);
 
     it('does not expose infrastructure secrets to plugin process env', async () => {
         const envKeys = Object.keys(process.env);
@@ -77,5 +80,5 @@ describe('Worker host boundary integration (phase 2)', () => {
         const res = await rpc('command:run', { name: 'x' });
         expect(res.ok).toBe(true);
         expect(res.echoed).toBe('x');
-    });
+    }, 60000);
 });

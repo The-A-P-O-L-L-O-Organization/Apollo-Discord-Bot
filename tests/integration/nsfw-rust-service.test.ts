@@ -133,10 +133,6 @@ describe('NSFW Rust Service Integration', () => {
         }
     });
 
-    afterEach(() => {
-        vi.restoreAllMocks();
-    });
-
     describe('HealthCheck RPC', () => {
         it('should return healthy=true when server is running', async () => {
             if (shouldSkip) return expect(true).toBe(true);
@@ -479,7 +475,6 @@ describe('NSFW Rust Service Integration', () => {
 describe('NSFW Client Unit Tests (Mocked)', () => {
     beforeEach(() => {
         resetCircuitBreaker();
-        vi.restoreAllMocks();
     });
 
     it('should export all required functions', () => {

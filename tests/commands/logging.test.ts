@@ -34,7 +34,6 @@ describe('Logging Command', () => {
     let mockGuild: MockGuild;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         mockGuild = createMockGuild({ 
             id: '987654321',

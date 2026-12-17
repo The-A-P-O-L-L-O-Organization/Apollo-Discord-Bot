@@ -31,7 +31,6 @@ describe('Automod Command', () => {
     });
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         mockGuild = createMockGuild({ 
             id: '987654321098765432',

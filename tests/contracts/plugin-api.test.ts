@@ -83,7 +83,6 @@ describe('Plugin API Contract', () => {
     let testPluginDir: string;
 
     beforeEach(async() => {
-        vi.clearAllMocks();
         
         mockClient = createMockClient({
             config: {
@@ -107,10 +106,6 @@ describe('Plugin API Contract', () => {
         pluginManager = new PluginManager(mockClient, mockBus);
         
         testPluginDir = '/tmp/test-plugin';
-    });
-
-    afterEach(() => {
-        vi.restoreAllMocks();
     });
 
     describe('Plugin Base Class Lifecycle', () => {

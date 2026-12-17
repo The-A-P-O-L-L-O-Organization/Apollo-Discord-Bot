@@ -6,7 +6,7 @@ import knex from 'knex';
 import { config } from '../config/config.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { existsSync, mkdirSync, unlinkSync } from 'fs';
+import { existsSync, mkdirSync } from 'fs';
 import { logger } from '../utils/logger.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -87,13 +87,9 @@ export async function closeDb(): Promise<void> {
     }
 }
 
-// For tests: reset database by deleting the file
+// For tests: reset the in-memory SQLite handle so the next getDb() creates a fresh DB.
 export async function resetTestDb(): Promise<void> {
-    if (process.env['NODE_ENV'] === 'test' || process.env['VITEST'] === 'true') {
-        await closeDb();
-        const dbPath = path.join(DATA_DIR, 'apollo.db');
-        if (existsSync(dbPath)) {
-            unlinkSync(dbPath);
-        }
-    }
+    const isTest = process.env['NODE_ENV'] === 'test' || process.env['VITEST'] === 'true';
+    if (!isTest) { return; }
+    await closeDb();
 }

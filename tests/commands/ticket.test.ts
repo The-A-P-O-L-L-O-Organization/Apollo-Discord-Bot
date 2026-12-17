@@ -39,7 +39,6 @@ describe('Ticket Command', () => {
     let createdChannel: MockTextChannel;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         createdChannel = createMockChannel({
             id: '111222333',

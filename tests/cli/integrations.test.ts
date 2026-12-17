@@ -8,9 +8,6 @@ vi.mock('../../src/utils/db.js', () => ({
 import { getData } from '../../src/utils/db.js';
 
 describe('integrations CLI commands', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
 
     it('exports the integrations plugin definition', () => {
         expect(integrationsCommands.name).toBe('integrations');

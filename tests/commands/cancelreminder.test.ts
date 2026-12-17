@@ -19,7 +19,6 @@ describe('CancelReminder Command', () => {
     let mockInteraction: MockCommandInteraction;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         mockInteraction = createMockInteraction({
             user: createMockUser({ id: '123456789', tag: 'TestUser#0001' }),

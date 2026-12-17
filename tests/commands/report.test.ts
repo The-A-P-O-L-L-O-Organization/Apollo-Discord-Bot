@@ -60,7 +60,6 @@ describe('Report Command', () => {
 
     beforeEach(() => {
         // Reset all mocks
-        vi.clearAllMocks();
 
         // Mock author
         author = {
@@ -194,7 +193,6 @@ describe('Report Handler', () => {
 
     beforeEach(() => {
         // Reset all mocks
-        vi.clearAllMocks();
 
         // Mock generateId
         vi.mocked(generateId).mockReturnValue('report123');

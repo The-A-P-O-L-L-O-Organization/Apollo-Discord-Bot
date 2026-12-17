@@ -37,7 +37,6 @@ describe('ModLog Utility', () => {
         let moderatorUser: MockUser;
 
         beforeEach(() => {
-            vi.clearAllMocks();
             
             logChannel = createMockChannel({
                 id: '111222333',
@@ -263,7 +262,6 @@ describe('ModLog Utility', () => {
         let mockGuild: MockGuild;
 
         beforeEach(() => {
-            vi.clearAllMocks();
             
             mockGuild = createMockGuild({
                 id: '987654321',

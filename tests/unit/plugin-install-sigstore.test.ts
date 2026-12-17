@@ -14,7 +14,6 @@ describe('Sigstore Plugin Verification', () => {
     const pluginDir = join(testDir, 'test-plugin')
 
     beforeEach(() => {
-        vi.clearAllMocks()
         rmSync(testDir, { recursive: true, force: true })
         mkdirSync(pluginDir, { recursive: true })
 

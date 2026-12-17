@@ -10,10 +10,6 @@ describe('securityLog', () => {
         vi.spyOn(logger, 'info').mockImplementation((line: unknown) => lines.push(String(line)));
     });
 
-    afterEach(() => {
-        vi.restoreAllMocks();
-    });
-
     it('should log a structured JSON entry', () => {
         logSecurityEvent({ event: 'mod.hierarchy_blocked', reason: 'test' });
         const parsed = JSON.parse(lines[0]!.replace(/^\[SECURITY]\s*/, ''));

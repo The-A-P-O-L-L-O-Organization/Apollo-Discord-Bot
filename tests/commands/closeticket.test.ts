@@ -35,7 +35,6 @@ describe('CloseTicket Command', () => {
     let mockMember: MockGuildMember;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         mockChannel = createMockChannel({ 
             id: '111222333',

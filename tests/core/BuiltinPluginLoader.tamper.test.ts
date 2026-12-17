@@ -8,7 +8,6 @@ import { BuiltinPluginLoader } from '../../src/core/BuiltinPluginLoader.js';
 describe('BuiltinPluginLoader tamper protection', () => {
     afterEach(() => {
         vi.unstubAllEnvs();
-        vi.restoreAllMocks();
     });
 
     it('fails closed in production when built-in plugin file hash mismatches manifest', async () => {

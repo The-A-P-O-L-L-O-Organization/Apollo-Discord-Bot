@@ -82,7 +82,6 @@ describe('InteractionCreate Event', () => {
     let channelSendMock: ReturnType<typeof vi.fn>;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         channelSendMock = vi.fn().mockResolvedValue({});
         mockChannel = createMockChannel({

@@ -42,7 +42,6 @@ describe('Unmute Command', () => {
     let muteRole: { id: string; name: string };
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         targetUser = createMockUser({ 
             id: '111222333', 

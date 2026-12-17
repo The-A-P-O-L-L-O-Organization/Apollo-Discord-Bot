@@ -46,7 +46,6 @@ describe('Unban Command', () => {
     let bannedUser: MockUser;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         bannedUser = createMockUser({ 
             id: '111222333444555666', 

@@ -52,7 +52,6 @@ describe('EventDedupe', () => {
     let mockRedis: typeof mockRedisInstance;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         resetSharedEventDedupe();
         mockRedis = mockRedisInstance;
         mockRedis.eval.mockResolvedValue(1);
@@ -63,7 +62,6 @@ describe('EventDedupe', () => {
     afterEach(async () => {
         await dedupe.close().catch(() => undefined);
         resetSharedEventDedupe();
-        vi.restoreAllMocks();
     });
 
     describe('getDedupeKey', () => {

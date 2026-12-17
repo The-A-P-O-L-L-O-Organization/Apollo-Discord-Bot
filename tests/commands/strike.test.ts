@@ -35,7 +35,6 @@ describe('Strike Command', () => {
     let mockGuild: MockGuild;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         targetUser = createMockUser({ 
             id: '111222333', 

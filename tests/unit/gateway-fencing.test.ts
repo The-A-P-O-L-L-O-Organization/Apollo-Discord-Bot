@@ -55,7 +55,6 @@ describe('FencingTokenManager', () => {
     let mockRedis: typeof mockRedisInstance;
 
     beforeEach(async () => {
-        vi.clearAllMocks();
         mockRedis = mockRedisInstance;
         mockRedis.eval.mockResolvedValue(1);
         mockRedis.evalsha.mockResolvedValue(1);
@@ -72,7 +71,6 @@ describe('FencingTokenManager', () => {
 
     afterEach(async () => {
         await fencingManager.close();
-        vi.restoreAllMocks();
     });
 
     it('acquires lock atomically and returns fencing token only on success', async () => {

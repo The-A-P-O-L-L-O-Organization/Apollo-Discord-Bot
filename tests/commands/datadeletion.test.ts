@@ -27,7 +27,6 @@ describe('Data Deletion Command', () => {
     let mockInteraction: MockCommandInteraction;
 
     beforeEach(() => {
-        vi.clearAllMocks();
 
         mockInteraction = createMockInteraction({
             user: createMockUser({ id: 'user123', tag: 'TestUser#0001' }),
@@ -211,9 +210,6 @@ describe('Data Deletion Command', () => {
 });
 
 describe('deleteUserData helper', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
 
     it('should return zero counts when no data exists', async() => {
         vi.mocked(getAllGuildData).mockResolvedValue([]);
@@ -425,7 +421,6 @@ describe('deleteUserData helper', () => {
 
 describe('deleteUserData extended coverage', () => {
     beforeEach(() => {
-        vi.clearAllMocks();
         vi.mocked(getUserData).mockResolvedValue(undefined);
         vi.mocked(setGuildData).mockResolvedValue();
         vi.mocked(setUserData).mockResolvedValue();

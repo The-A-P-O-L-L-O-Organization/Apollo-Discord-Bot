@@ -47,7 +47,6 @@ describe('NonceStore (Redis-backed)', () => {
     let mockRedis: typeof mockRedisInstance;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         mockRedis = mockRedisInstance;
         mockRedis.eval.mockResolvedValue(1); // Default: success (nonce was set)
         
@@ -56,7 +55,6 @@ describe('NonceStore (Redis-backed)', () => {
 
     afterEach(async () => {
         await nonceStore.close();
-        vi.restoreAllMocks();
     });
 
     describe('checkAndSet', () => {

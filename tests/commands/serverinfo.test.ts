@@ -18,7 +18,6 @@ describe('ServerInfo Command', () => {
     let mockOwner: MockGuildMember;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         // Create mock channels
         const mockChannels = new Map();

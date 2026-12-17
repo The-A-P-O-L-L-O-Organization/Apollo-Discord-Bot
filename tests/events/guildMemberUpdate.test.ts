@@ -32,7 +32,6 @@ describe('GuildMemberUpdate Event', () => {
     let mockClient: ReturnType<typeof createMockClient>;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         mockGuild = createMockGuild({
             id: '987654321',

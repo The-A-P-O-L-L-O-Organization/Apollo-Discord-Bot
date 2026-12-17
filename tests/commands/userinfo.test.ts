@@ -19,7 +19,6 @@ describe('Userinfo Command', () => {
     let mockGuild: MockGuild;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         const createdTimestamp = Date.now() - (365 * 24 * 60 * 60 * 1000); // 1 year ago
         const joinedTimestamp = Date.now() - (30 * 24 * 60 * 60 * 1000); // 30 days ago

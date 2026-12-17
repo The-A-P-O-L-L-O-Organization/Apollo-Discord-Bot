@@ -30,7 +30,6 @@ describe('Purge Command', () => {
     let mockClient: MockClient;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         // Create mock messages
         const mockMessages = new MockCollection();

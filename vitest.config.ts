@@ -7,9 +7,12 @@ export default defineConfig({
     test: {
         globals: true,
         environment: 'node',
-        include: ['tests/**/*.test.{js,ts}'],
+        include: ['tests/**/*.test.ts'],
         exclude: ['tests/mocks/**', 'node_modules/**', 'dist/**'],
         setupFiles: ['./tests/setup.ts'],
+        restoreMocks: true,
+        clearMocks: true,
+        silent: 'passed-only',
         coverage: {
             provider: 'v8',
             reporter: ['text', 'json', 'html', 'cobertura'],
@@ -17,7 +20,6 @@ export default defineConfig({
                 'src/index.ts',
                 'src/handlers/**',
                 'tests/**',
-                'src/**/*.test.{js,ts}',
                 'bin/**',
                 'scripts/**',
                 'dist/**'
@@ -26,10 +28,10 @@ export default defineConfig({
                 ? {}
                 : {
                     thresholds: {
-                        lines: 10,
-                        functions: 10,
-                        branches: 10,
-                        statements: 10,
+                        lines: 60,
+                        functions: 55,
+                        branches: 50,
+                        statements: 60,
                         'src/core/worker/hostCallDispatcher.ts': { lines: 80, functions: 80, branches: 70, statements: 80 },
                         'src/core/worker/workerHost.ts': { lines: 40, functions: 40, branches: 30, statements: 40 },
                         'src/gateway/fencing.ts': { lines: 60, functions: 60, branches: 50, statements: 60 },
@@ -42,7 +44,7 @@ export default defineConfig({
         teardownTimeout: 10000,
         isolate: true,
         pool: 'forks',
-        maxWorkers: 1,
-        fileParallelism: false
+        maxWorkers: 3,
+        fileParallelism: true
     }
 });

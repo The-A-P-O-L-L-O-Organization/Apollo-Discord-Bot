@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { WorkerHostOptions } from '../../../src/core/worker/workerHost.js';
 import { WorkerHost } from '../../../src/core/worker/workerHost.js';
 import { writeInstallRecord } from '../../../src/core/pluginInstallRecord.js';
@@ -34,10 +34,11 @@ describe('WorkerHost acceptance (Phase 2/3/4 evidence)', () => {
     let host: WorkerHost;
     let fork: ReturnType<typeof vi.fn>;
     let pluginDir: string;
-    const pluginId = 'demo';
     const baseDir = join(process.cwd(), 'data', 'plugins');
+    let pluginId: string;
 
     beforeEach(() => {
+        pluginId = `demo-accept-${randomUUID()}`;
         process.env['NODE_ENV'] = 'test';
         process.env['APOLLO_WORKER_SANDBOX'] = 'process';
         process.env['ALLOW_UNSAFE_WORKER_SANDBOX'] = '1';
@@ -54,7 +55,7 @@ describe('WorkerHost acceptance (Phase 2/3/4 evidence)', () => {
 
     afterEach(() => {
         rmSync(pluginDir, { recursive: true, force: true });
-        rmSync(join(baseDir, '.install-records'), { recursive: true, force: true });
+        rmSync(join(baseDir, '.install-records', `${pluginId}.json`), { force: true });
         delete process.env['APOLLO_WORKER_SANDBOX'];
         delete process.env['ALLOW_UNSAFE_WORKER_SANDBOX'];
     });
@@ -69,7 +70,7 @@ describe('WorkerHost acceptance (Phase 2/3/4 evidence)', () => {
         const childSend = vi.fn();
         fork.mockReturnValue({ send: childSend, on: vi.fn(), kill: vi.fn(), pid: 12345 });
 
-        await host.startPlugin({ pluginId, dir: pluginDir, capabilities: ['api:sendMessage'], manifest: { id: 'demo', capabilities: ['api:sendMessage'] } });
+        await host.startPlugin({ pluginId, dir: pluginDir, capabilities: ['api:sendMessage'], manifest: { id: pluginId, capabilities: ['api:sendMessage'] } });
         const env = fork.mock.calls[0]![2].env as Record<string, string | undefined>;
 
         for (const key of ['QUEUE_HMAC_SECRET', 'PLUGIN_CAPABILITY_SECRET', 'DISCORD_TOKEN', 'ENCRYPTION_KEY', 'REDIS_PASSWORD', 'DATABASE_URL']) {
@@ -102,21 +103,21 @@ describe('WorkerHost acceptance (Phase 2/3/4 evidence)', () => {
         };
         host.setHostCallDeps(deps);
 
-        await host.startPlugin({ pluginId, dir: pluginDir, capabilities: ['api:sendMessage'], manifest: { id: 'demo', capabilities: ['api:sendMessage'] } });
+        await host.startPlugin({ pluginId, dir: pluginDir, capabilities: ['api:sendMessage'], manifest: { id: pluginId, capabilities: ['api:sendMessage'] } });
 
         // bad/missing correlation/shape -> ignored (no response)
-        handlers['message']?.({ kind: 'request', pluginId: 'demo', method: 'api:sendMessage', payload: { channelId: '123', content: 'hi' } }); // missing correlationId
-        handlers['message']?.({ kind: 'request', pluginId: 'demo', method: 123, payload: {}, correlationId: 'bad-method-type' });
+        handlers['message']?.({ kind: 'request', pluginId, method: 'api:sendMessage', payload: { channelId: '123', content: 'hi' } }); // missing correlationId
+        handlers['message']?.({ kind: 'request', pluginId, method: 123, payload: {}, correlationId: 'bad-method-type' });
         handlers['message']?.({ foo: 'bar' });
 
         // wrong plugin identity
         handlers['message']?.({ kind: 'request', pluginId: 'other', method: 'api:sendMessage', payload: { channelId: '123', content: 'hi' }, correlationId: 'wrong-id' });
         // unknown method
-        handlers['message']?.({ kind: 'request', pluginId: 'demo', method: 'api:exec', payload: {}, correlationId: 'unknown' });
+        handlers['message']?.({ kind: 'request', pluginId, method: 'api:exec', payload: {}, correlationId: 'unknown' });
         // not granted capability (host-authoritative)
-        handlers['message']?.({ kind: 'request', pluginId: 'demo', method: 'api:setOwnConfig', payload: { config: { x: 1 } }, correlationId: 'not-granted' });
+        handlers['message']?.({ kind: 'request', pluginId, method: 'api:setOwnConfig', payload: { config: { x: 1 } }, correlationId: 'not-granted' });
         // malformed payload
-        handlers['message']?.({ kind: 'request', pluginId: 'demo', method: 'api:sendMessage', payload: { channelId: 'nope' }, correlationId: 'bad-payload' });
+        handlers['message']?.({ kind: 'request', pluginId, method: 'api:sendMessage', payload: { channelId: 'nope' }, correlationId: 'bad-payload' });
 
         await new Promise(r => setTimeout(r, 20));
 
@@ -147,9 +148,9 @@ describe('WorkerHost acceptance (Phase 2/3/4 evidence)', () => {
         };
         host.setHostCallDeps(deps);
         // grant only sendMessage
-        await host.startPlugin({ pluginId, dir: pluginDir, capabilities: ['api:sendMessage'], manifest: { id: 'demo', capabilities: ['api:sendMessage', 'api:setOwnConfig'] } });
+        await host.startPlugin({ pluginId, dir: pluginDir, capabilities: ['api:sendMessage'], manifest: { id: pluginId, capabilities: ['api:sendMessage', 'api:setOwnConfig'] } });
 
-        handlers['message']?.({ kind: 'request', pluginId: 'demo', method: 'api:setOwnConfig', payload: { config: { pwn: true } }, correlationId: 'mutated' });
+        handlers['message']?.({ kind: 'request', pluginId, method: 'api:setOwnConfig', payload: { config: { pwn: true } }, correlationId: 'mutated' });
         await new Promise(r => setTimeout(r, 10));
         const responses = childSend.mock.calls.map(c => c[0]).filter((m: any) => m?.kind === 'response');
         expect(responses.find((m: any) => m.correlationId === 'mutated').result.ok).toBe(false);
@@ -174,10 +175,10 @@ describe('WorkerHost acceptance (Phase 2/3/4 evidence)', () => {
             commandReply: vi.fn(async () => ({ id: '1' })),
             i18n: vi.fn(async () => 'ok')
         });
-        const started = await host.startPlugin({ pluginId, dir: pluginDir, capabilities: ['api:sendMessage'], manifest: { id: 'demo', capabilities: ['api:sendMessage'] } });
+        const started = await host.startPlugin({ pluginId, dir: pluginDir, capabilities: ['api:sendMessage'], manifest: { id: pluginId, capabilities: ['api:sendMessage'] } });
         expect(started).toBeTruthy();
 
-        handlers['message']?.({ kind: 'request', pluginId: 'demo', method: 'api:sendMessage', payload: { channelId: '123', content: 'hi' }, correlationId: 'timeout' });
+        handlers['message']?.({ kind: 'request', pluginId, method: 'api:sendMessage', payload: { channelId: '123', content: 'hi' }, correlationId: 'timeout' });
         await new Promise(r => setTimeout(r, 350));
 
         const responses = childSend.mock.calls.map(c => c[0]).filter((m: any) => m?.kind === 'response');

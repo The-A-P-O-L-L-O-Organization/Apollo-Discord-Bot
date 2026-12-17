@@ -49,7 +49,6 @@ describe('Utility MessageCreate Event', () => {
     let levelsConfig: LevelsTestConfig;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         isOnCooldown.mockReturnValue(false);
         awardXp.mockResolvedValue({ data: { xp: 20, level: 0, messages: 1 }, leveledUp: false });
         

@@ -46,7 +46,6 @@ describe('nsfw analyze deduplication', () => {
         addCalls.length = 0;
         dedupeStore.clear();
         now = 1000000;
-        vi.clearAllMocks();
     });
 
     it('uses a deterministic jobId with the nsfw: prefix', () => {

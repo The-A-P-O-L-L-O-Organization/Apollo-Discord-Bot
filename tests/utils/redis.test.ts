@@ -33,9 +33,6 @@ vi.mock('ioredis', () => {
 import { createRedisClient, closeRedisClient, checkRedisHealth, getConnectionState } from '../../src/utils/redis.js';
 
 describe('Redis Connection Factory', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
 
     afterEach(async() => {
         // No global state to clean up with factory pattern

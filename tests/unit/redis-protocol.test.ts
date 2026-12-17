@@ -25,7 +25,6 @@ import { createRedisClient } from '../../src/utils/redis.js';
 describe('Redis protocol version', () => {
     beforeEach(() => {
         captured.length = 0;
-        vi.clearAllMocks();
     });
 
     it('creates client with protocol: 2 for RESP2 compatibility', () => {

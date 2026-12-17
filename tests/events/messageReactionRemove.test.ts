@@ -48,7 +48,6 @@ describe('MessageReactionRemove Event', () => {
     let reactionFetchMock: ReturnType<typeof vi.fn>;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         mockGuild = createMockGuild({
             id: '987654321',

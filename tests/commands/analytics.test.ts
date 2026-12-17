@@ -184,7 +184,6 @@ describe('Analytics Command', () => {
 
     beforeEach(async () => {
         // Reset all mocks
-        vi.clearAllMocks();
 
         // Mock client and guild
         client = {

@@ -36,7 +36,6 @@ describe('Poll Command', () => {
     let mockMessage: MockMessage;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         mockMessage = createMockMessage({ id: '777888999' });
         mockMessage.react = vi.fn().mockResolvedValue({});

@@ -22,7 +22,6 @@ import {
 describe('gateway router inline deduplication', () => {
     beforeEach(() => {
         clearInlineNonceCache();
-        vi.clearAllMocks();
         config.queue.enabled = false;
     });
 

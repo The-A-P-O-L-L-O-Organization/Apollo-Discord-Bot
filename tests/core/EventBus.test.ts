@@ -100,10 +100,21 @@ describe('EventBus', () => {
         });
 
         it('should support async API functions', async() => {
-            const delay = (ms: unknown) => new Promise<void>(r => setTimeout(r, ms as number));
-            bus.provide('test.async', async (x) => { await delay(5); return (x as number) * 2; }, 'plugin-a');
-            const result = await bus.call('test.async', 21);
-            expect(result).toBe(42);
+            vi.useFakeTimers();
+            try {
+                const delay = (ms: number) => new Promise<void>((resolve) => {
+                    setTimeout(resolve, ms);
+                });
+                bus.provide('test.async', async (x) => {
+                    await delay(5);
+                    return (x as number) * 2;
+                }, 'plugin-a');
+                const resultPromise = bus.call('test.async', 21);
+                await vi.advanceTimersByTimeAsync(5);
+                await expect(resultPromise).resolves.toBe(42);
+            } finally {
+                vi.useRealTimers();
+            }
         });
 
         it('should propagate errors from API functions', async() => {

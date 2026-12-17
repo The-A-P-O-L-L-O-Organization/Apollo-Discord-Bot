@@ -15,7 +15,6 @@ function makeRedis() {
 describe('Leader election', () => {
     beforeEach(() => {
         vi.resetModules();
-        vi.clearAllMocks();
     });
 
     it('acquires global leader lease with fencing token', async () => {

@@ -17,7 +17,6 @@ describe('Help Command', () => {
     let mockCommands: Map<string, unknown>;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         // Create mock commands collection
         mockCommands = new Map();

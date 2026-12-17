@@ -41,7 +41,6 @@ describe('worker resource limits', () => {
     const pluginDir = join(baseDir, pluginId);
 
     beforeEach(() => {
-        vi.clearAllMocks();
         process.env['NODE_ENV'] = 'test';
         process.env['APOLLO_WORKER_SANDBOX'] = 'process';
         process.env['ALLOW_UNSAFE_WORKER_SANDBOX'] = '1';

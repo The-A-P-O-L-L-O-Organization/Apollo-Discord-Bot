@@ -17,7 +17,6 @@ describe('Stats Command', () => {
     let mockClient: MockClient;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         // Create mock guilds
         const mockGuilds = new Map();

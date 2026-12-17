@@ -8,9 +8,6 @@ vi.mock('../../src/utils/db.js', () => ({
 import { getGuildData } from '../../src/utils/db.js';
 
 describe('tickets CLI commands', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
 
     it('exports the tickets plugin definition', () => {
         expect(ticketsCommands.name).toBe('tickets');

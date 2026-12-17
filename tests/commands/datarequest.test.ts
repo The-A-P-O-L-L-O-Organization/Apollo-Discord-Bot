@@ -22,7 +22,6 @@ describe('/data-request command', () => {
     let mockInteraction: MockCommandInteraction;
 
     beforeEach(() => {
-        vi.clearAllMocks();
 
         mockInteraction = createMockInteraction({
             user: createMockUser({ id: 'u1', tag: 'TestUser#0001' }),

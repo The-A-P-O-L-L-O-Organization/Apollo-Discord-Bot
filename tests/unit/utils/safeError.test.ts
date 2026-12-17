@@ -3,9 +3,6 @@ import { safeError } from '../../../src/utils/safeError.js';
 import { logger } from '../../../src/utils/logger.js';
 
 describe('safeError', () => {
-    afterEach(() => {
-        vi.restoreAllMocks();
-    });
 
     it('should return a generic message', () => {
         const msg = safeError(new Error('secret db password in stack'));

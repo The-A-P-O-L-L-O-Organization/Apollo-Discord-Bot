@@ -40,7 +40,6 @@ describe('Clear Command', () => {
 
     beforeEach(() => {
         // Reset all mocks
-        vi.clearAllMocks();
 
         // Mock channel
         channel = {

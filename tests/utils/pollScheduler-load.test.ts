@@ -23,13 +23,7 @@ vi.mock('../../src/config/config.js', () => ({
 }));
 
 describe('Poll Scheduler Database Loading', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
 
-    afterEach(() => {
-        vi.clearAllMocks();
-    });
 
     it('should load polls from database on initialization', async() => {
         const { getData } = await import('../../src/utils/db.js');

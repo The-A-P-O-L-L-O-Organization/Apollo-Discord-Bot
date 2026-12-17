@@ -5,9 +5,6 @@ vi.mock('../../src/utils/safeFetch.js', () => ({
 }));
 
 describe('integrationClients', () => {
-    beforeEach(() => {
-        vi.restoreAllMocks();
-    });
 
     describe('checkTwitchStream', () => {
         it('returns null when clientId is missing', async() => {

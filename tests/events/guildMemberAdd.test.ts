@@ -67,7 +67,6 @@ describe('GuildMemberAdd Event', () => {
     let sendMock: ReturnType<typeof vi.fn>;
 
     beforeEach(() => {
-        vi.clearAllMocks();
 
         sendMock = vi.fn().mockResolvedValue({});
         welcomeChannel = createMockChannel({

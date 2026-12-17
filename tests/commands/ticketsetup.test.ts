@@ -38,7 +38,6 @@ describe('Ticket Setup Command', () => {
     let mockRole: { id: string; name: string; toString: () => string };
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         mockChannel = createMockChannel({
             id: 'channel123',

@@ -26,7 +26,6 @@ describe('SetLogChannel Command', () => {
     let mockChannel: MockTextChannel;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         mockChannel = createMockChannel({ 
             id: '111222333',

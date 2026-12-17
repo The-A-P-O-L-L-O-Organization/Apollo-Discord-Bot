@@ -26,7 +26,6 @@ describe('Operator Contact Command', () => {
     let mockInteraction: MockCommandInteraction;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         (config.operator as { agreed: boolean }).agreed = true;
         config.operator.contact = 'Discord: @operator#0001 or email operator@example.com';
 

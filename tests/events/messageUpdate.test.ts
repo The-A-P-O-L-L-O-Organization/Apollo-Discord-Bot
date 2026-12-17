@@ -34,7 +34,6 @@ describe('MessageUpdate Event', () => {
     let mockChannel: TextChannel;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         mockChannel = createMockChannel({
             id: '111222333',

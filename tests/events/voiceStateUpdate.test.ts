@@ -35,7 +35,6 @@ describe('VoiceStateUpdate Event', () => {
     let voiceChannel2: TextChannel;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         voiceChannel1 = createMockChannel({
             id: '111222333',

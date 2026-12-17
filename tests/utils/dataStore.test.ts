@@ -17,7 +17,6 @@ let dataStore: typeof import('../../src/utils/dataStore.js');
 
 describe('DataStore Utility', () => {
     beforeEach(async() => {
-        vi.clearAllMocks();
         // Reset the module cache to get fresh imports with mocks
         vi.resetModules();
         

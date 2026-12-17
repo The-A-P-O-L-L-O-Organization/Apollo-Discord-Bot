@@ -184,13 +184,7 @@ describe('Interlink JWT Auth', () => {
 });
 
 describe('Interlink mTLS', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
 
-    afterEach(() => {
-        vi.restoreAllMocks();
-    });
 
     describe('loadCertificates', () => {
         it('should return null when no TLS env vars set', () => {

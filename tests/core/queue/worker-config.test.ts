@@ -29,9 +29,6 @@ async function loadConfig(overrides: Partial<Record<typeof workerConfigEnvKeys[n
 }
 
 describe('worker configuration', () => {
-    afterEach(() => {
-        vi.restoreAllMocks();
-    });
 
     it('uses the current worker and retry defaults', async () => {
         const config = await loadConfig();

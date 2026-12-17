@@ -23,7 +23,6 @@ describe('Embed Command', () => {
     let mockChannel: MockTextChannel;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         const mockData1 = {
             enabled: true,

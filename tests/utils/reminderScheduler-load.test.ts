@@ -24,13 +24,7 @@ vi.mock('../../src/config/config.js', () => ({
 }));
 
 describe('Reminder Scheduler Database Loading', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
 
-    afterEach(() => {
-        vi.clearAllMocks();
-    });
 
     it('should load reminders from database on initialization', async() => {
         const { getData } = await import('../../src/utils/db.js');

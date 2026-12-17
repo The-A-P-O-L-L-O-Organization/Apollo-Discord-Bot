@@ -26,7 +26,6 @@ import { getUserData, setUserData, getGuildData } from '../../src/utils/db.js';
 
 describe('XP Utility', () => {
     beforeEach(() => {
-        vi.clearAllMocks();
         clearCooldowns();
         vi.mocked(getUserData).mockResolvedValue(undefined);
         vi.mocked(setUserData).mockResolvedValue(undefined);

@@ -35,7 +35,7 @@ describe('Phase 4 restart with persisted disabled state', () => {
 
     afterEach(() => {
         rmSync(pluginDir, { recursive: true, force: true });
-        rmSync(join(baseDir, '.install-records'), { recursive: true, force: true });
+        rmSync(join(baseDir, '.install-records', `${pluginId}.json`), { force: true });
         delete process.env['APOLLO_WORKER_SANDBOX'];
         delete process.env['ALLOW_UNSAFE_WORKER_SANDBOX'];
     });

@@ -45,7 +45,6 @@ function createMessage(id: string) {
 
 describe('Event deduplication (integration)', () => {
     beforeEach(() => {
-        vi.clearAllMocks();
         resetSharedEventDedupe();
         vi.mocked(getLockRedis).mockResolvedValue(createFakeRedis() as never);
         vi.mocked(createMessageDeleteEmbed).mockResolvedValue({ title: 'deleted' } as never);

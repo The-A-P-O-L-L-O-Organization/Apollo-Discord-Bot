@@ -28,7 +28,6 @@ describe('Warnings Command', () => {
     let targetUser: MockUser;
 
     beforeEach(() => {
-        vi.clearAllMocks();
         
         targetUser = createMockUser({ 
             id: '111222333', 

@@ -9,9 +9,6 @@ vi.mock('../../src/utils/db.js', () => ({
 import { getGuildData, setGuildData } from '../../src/utils/db.js';
 
 describe('utility CLI commands', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
 
     it('exports the utility plugin definition', () => {
         expect(utilityCommands.name).toBe('utility');

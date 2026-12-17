@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -38,7 +38,7 @@ describe('Phase 4 real worker lifecycle', () => {
     afterEach(() => {
         try { host.terminateWorker(pluginId); } catch {}
         rmSync(pluginDir, { recursive: true, force: true });
-        rmSync(join(baseDir, '.install-records'), { recursive: true, force: true });
+        rmSync(join(baseDir, '.install-records', `${pluginId}.json`), { force: true });
         delete process.env['APOLLO_WORKER_SANDBOX'];
         delete process.env['ALLOW_UNSAFE_WORKER_SANDBOX'];
     });
@@ -106,7 +106,7 @@ describe('Phase 4 real worker crash recovery (PluginManager)', () => {
 
     afterEach(() => {
         rmSync(pluginDir, { recursive: true, force: true });
-        rmSync(join(baseDir, '.install-records'), { recursive: true, force: true });
+        rmSync(join(baseDir, '.install-records', `${pluginId}.json`), { force: true });
         delete process.env['APOLLO_WORKER_SANDBOX'];
         delete process.env['ALLOW_UNSAFE_WORKER_SANDBOX'];
     });
@@ -199,7 +199,7 @@ describe('Phase 4 PluginManager real worker lifecycle', () => {
 
     afterEach(() => {
         rmSync(pluginDir, { recursive: true, force: true });
-        rmSync(join(baseDir, '.install-records'), { recursive: true, force: true });
+        rmSync(join(baseDir, '.install-records', `${pluginId}.json`), { force: true });
         delete process.env['APOLLO_WORKER_SANDBOX'];
         delete process.env['ALLOW_UNSAFE_WORKER_SANDBOX'];
     });
