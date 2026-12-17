@@ -90,6 +90,21 @@ function asStringOrNull(value: unknown): string | null {
     return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
+function safeClone(value: unknown): Record<string, unknown> {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return {};
+    }
+    try {
+        const cloned = JSON.parse(JSON.stringify(value)) as unknown;
+        if (cloned && typeof cloned === 'object' && !Array.isArray(cloned)) {
+            return cloned as Record<string, unknown>;
+        }
+        return {};
+    } catch {
+        return {};
+    }
+}
+
 export function serializeInteractionForWorker(interaction: unknown, commandNameFallback: string): SerializedWorkerInteraction {
     const source = (interaction && typeof interaction === 'object') ? interaction as Record<string, unknown> : {};
     const user = (source['user'] && typeof source['user'] === 'object') ? source['user'] as Record<string, unknown> : null;
@@ -108,7 +123,7 @@ export function serializeInteractionForWorker(interaction: unknown, commandNameF
         }
     }
 
-    return {
+    const canonical: SerializedWorkerInteraction = {
         id: asStringOrNull(source['id']),
         commandName,
         guildId: asStringOrNull(source['guildId']),
@@ -118,6 +133,9 @@ export function serializeInteractionForWorker(interaction: unknown, commandNameF
         guildLocale: asStringOrNull(source['guildLocale']),
         options
     };
+
+    const cloned = safeClone(interaction);
+    return { ...cloned, ...canonical };
 }
 
 /**

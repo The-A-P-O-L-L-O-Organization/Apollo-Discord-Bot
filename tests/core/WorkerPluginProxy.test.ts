@@ -176,7 +176,7 @@ describe('WorkerPluginProxy', () => {
         const pending = proxy.executeCommand('test', interaction);
         const request = lastRequest(host);
         expect(request.method).toBe('command:run');
-        expect(request.payload).toEqual({
+        expect(request.payload).toMatchObject({
             command: 'test',
             interaction: {
                 id: 'interaction-1',
