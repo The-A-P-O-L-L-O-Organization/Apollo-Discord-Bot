@@ -188,16 +188,8 @@ export async function runChild({ pluginDir, env, processLike = process as unknow
                     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
                         result = { ok: false, error: 'Invalid command payload' };
                     } else {
-                        const record = payload as Record<string, unknown>;
-                        const hasCanonical = typeof record['command'] === 'string' && record['command'].length > 0
-                            && !!record['interaction'] && typeof record['interaction'] === 'object' && !Array.isArray(record['interaction']);
-                        const hasLegacy = typeof record['name'] === 'string' && record['name'].length > 0;
-                        if (!hasCanonical && !hasLegacy) {
-                            result = { ok: false, error: 'Invalid command payload' };
-                        } else {
-                            const commandResult = await plugin.onCommand?.(payload);
-                            result = commandResult ?? { ok: true, output: null };
-                        }
+                        const commandResult = await plugin.onCommand?.(payload);
+                        result = commandResult ?? { ok: true, output: null };
                     }
                 } else if (msg.method === 'event:emit') {
                     const handled = await plugin.onEvent?.(msg.payload);
