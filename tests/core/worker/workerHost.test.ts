@@ -89,6 +89,7 @@ describe('WorkerHost', () => {
         process.env['ALLOW_UNVERIFIED_PLUGINS'] = '1';
         process.env['QUEUE_HMAC_SECRET'] = 'queue-secret';
         process.env['PLUGIN_CAPABILITY_SECRET'] = 'cap-secret';
+        process.env['PLUGIN_INSTALL_RECORD_SECRET'] = 'install-record-secret';
 
         const pluginJs = 'export default class {}';
         const pluginJson = JSON.stringify({ id: 'demo', capabilities: ['api:sendMessage'], entry: 'plugin.js' });
@@ -128,6 +129,7 @@ describe('WorkerHost', () => {
         expect(env.ALLOW_UNVERIFIED_PLUGINS).toBeUndefined();
         expect(env.QUEUE_HMAC_SECRET).toBeUndefined();
         expect(env.PLUGIN_CAPABILITY_SECRET).toBeUndefined();
+        expect(env.PLUGIN_INSTALL_RECORD_SECRET).toBeUndefined();
         expect(env.PLUGIN_ID).toBe('demo');
         expect(env.PLUGIN_DIR).toBe(pluginDir);
 
@@ -138,6 +140,7 @@ describe('WorkerHost', () => {
         delete process.env['ALLOW_UNVERIFIED_PLUGINS'];
         delete process.env['QUEUE_HMAC_SECRET'];
         delete process.env['PLUGIN_CAPABILITY_SECRET'];
+        delete process.env['PLUGIN_INSTALL_RECORD_SECRET'];
     });
 
     it('should set resource limits on the forked process', async() => {

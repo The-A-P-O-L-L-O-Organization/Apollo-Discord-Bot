@@ -42,15 +42,6 @@ function collectNodeRuntimeBinds(nodePath: string): string[] {
     const resolved = real(nodePath);
     binds.add(path.dirname(resolved));
 
-    const fnmDir = process.env['FNM_DIR'];
-    if (fnmDir) {
-        binds.add(real(fnmDir));
-    }
-    const nvmDir = process.env['NVM_DIR'];
-    if (nvmDir) {
-        binds.add(real(nvmDir));
-    }
-
     return [...binds].filter((p) => existsSync(p));
 }
 

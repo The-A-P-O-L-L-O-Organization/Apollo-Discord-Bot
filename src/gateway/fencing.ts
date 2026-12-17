@@ -93,6 +93,8 @@ export class FencingTokenManager {
     private heartbeatSha: string | null = null;
     private closed = false;
     private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+    private watchdogTimer: ReturnType<typeof setInterval> | null = null;
+    private refreshInFlight = false;
     private lost = false;
     private onLost?: () => void;
     private lastSuccessfulRenewalAt = 0;
@@ -178,6 +180,17 @@ export class FencingTokenManager {
         this.onLost?.();
     }
 
+    private checkDeadline(): void {
+        if (this.closed || this.lost) {
+            return;
+        }
+        const elapsed = Date.now() - this.lastSuccessfulRenewalAt;
+        if (elapsed >= this.renewalDeadlineMs()) {
+            logger.error({ elapsedMs: elapsed, ttlMs: this.ttlMs }, '[Fencing] Lease renewal deadline exceeded; demoting leader');
+            this.markLost();
+        }
+    }
+
     async startHeartbeat(podId: string, token: number, onLost?: () => void): Promise<() => void> {
         if (this.closed) {
             throw new Error('FencingTokenManager is closed');
@@ -187,9 +200,10 @@ export class FencingTokenManager {
         this.lastSuccessfulRenewalAt = Date.now();
 
         const refresh = async (): Promise<void> => {
-            if (this.closed || this.lost) {
+            if (this.closed || this.lost || this.refreshInFlight) {
                 return;
             }
+            this.refreshInFlight = true;
             try {
                 const result = this.heartbeatSha
                     ? await this.redis.evalsha(this.heartbeatSha, 1, this.lockKey, podId, token.toString(), this.ttlMs.toString()) as number
@@ -201,11 +215,9 @@ export class FencingTokenManager {
                 this.lastSuccessfulRenewalAt = Date.now();
             } catch (err) {
                 logger.error({ err: err as Error }, '[Fencing] Heartbeat failed');
-                const elapsed = Date.now() - this.lastSuccessfulRenewalAt;
-                if (elapsed >= this.renewalDeadlineMs()) {
-                    logger.error({ elapsedMs: elapsed, ttlMs: this.ttlMs }, '[Fencing] Lease renewal deadline exceeded; demoting leader');
-                    this.markLost();
-                }
+                this.checkDeadline();
+            } finally {
+                this.refreshInFlight = false;
             }
         };
 
@@ -214,7 +226,29 @@ export class FencingTokenManager {
             this.heartbeatTimer.unref();
         }
 
-        await refresh();
+        const watchdogMs = Math.max(50, Math.min(250, Math.floor(this.renewalDeadlineMs() / 4)));
+        this.watchdogTimer = setInterval(() => {
+            this.checkDeadline();
+        }, watchdogMs);
+        if (this.watchdogTimer.unref) {
+            this.watchdogTimer.unref();
+        }
+
+        const initial = refresh();
+        await Promise.race([
+            initial,
+            new Promise<void>((resolve) => {
+                const poll = setInterval(() => {
+                    if (this.lost || this.closed) {
+                        clearInterval(poll);
+                        resolve();
+                    }
+                }, 25);
+                if (poll.unref) {
+                    poll.unref();
+                }
+            })
+        ]);
 
         return () => {
             this.stopHeartbeat();
@@ -225,6 +259,10 @@ export class FencingTokenManager {
         if (this.heartbeatTimer) {
             clearInterval(this.heartbeatTimer);
             this.heartbeatTimer = null;
+        }
+        if (this.watchdogTimer) {
+            clearInterval(this.watchdogTimer);
+            this.watchdogTimer = null;
         }
     }
 

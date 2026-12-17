@@ -108,7 +108,11 @@ async function sendWorkerRequest(host: WorkerHost, pluginId: string, method: str
     return pending;
 }
 
-export async function executeWorkerPluginCommand(pluginId: string, commandName: string, interaction: RemoteInteraction): Promise<boolean> {
+export async function executeWorkerPluginCommand(
+    pluginId: string,
+    commandName: string,
+    interaction: RemoteInteraction
+): Promise<boolean | { ok: boolean; error?: string; output?: unknown; [key: string]: unknown }> {
     const cwd = process.cwd();
     const pluginDir = path.join(cwd, 'data', 'plugins', pluginId);
     const manifestPath = path.join(pluginDir, 'plugin.json');
@@ -153,7 +157,7 @@ export async function executeWorkerPluginCommand(pluginId: string, commandName: 
         if (!unloadResult.ok) {
             throw new Error(unloadResult.error ?? 'Worker plugin unload failed');
         }
-        return true;
+        return runResult;
     } finally {
         host.terminateWorker(pluginId);
     }

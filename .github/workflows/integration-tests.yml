@@ -130,6 +130,13 @@ jobs:
           REDIS_SENTINEL_URLS: redis://localhost:26379
           TEST_SENTINEL_URLS: redis://localhost:26379
 
+      - name: Run Gateway Fencing Redis Integration Tests
+        if: ${{ github.event.inputs.test-suite == 'all' || github.event.inputs.test-suite == 'leader-election' || github.event.inputs.test-suite == '' }}
+        run: |
+          pnpm test tests/integration/gateway-fencing-redis.test.ts --reporter=verbose
+        env:
+          RUN_INTEGRATION_TESTS: '1'
+
       - name: Run Network Partition Tests
         if: ${{ github.event.inputs.test-suite == 'all' || github.event.inputs.test-suite == 'network-partition' || github.event.inputs.test-suite == '' }}
         run: |

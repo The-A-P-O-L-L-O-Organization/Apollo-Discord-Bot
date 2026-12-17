@@ -57,4 +57,40 @@ describe('sandboxLauncher', () => {
         });
         expect(args).not.toContain('--unshare-net');
     });
+
+    it('does not mount broad FNM_DIR or NVM_DIR paths', () => {
+        const prevFnm = process.env['FNM_DIR'];
+        const prevNvm = process.env['NVM_DIR'];
+        const home = process.env['HOME'] ?? '/home';
+        process.env['FNM_DIR'] = home;
+        process.env['NVM_DIR'] = '/';
+        try {
+            const args = buildBwrapArgs({
+                backend: 'bwrap',
+                pluginId: 'demo',
+                pluginDir: real(process.cwd()),
+                workerChildPath: real(path.join(process.cwd(), 'src/core/worker/workerChild.ts')),
+                execArgv: ['--import=tsx'],
+                env: {},
+                networkIsolation: true
+            });
+            for (let i = 0; i < args.length - 1; i += 1) {
+                if (args[i] === '--ro-bind') {
+                    expect(args[i + 1]).not.toBe(home);
+                    expect(args[i + 1]).not.toBe('/');
+                }
+            }
+        } finally {
+            if (prevFnm === undefined) {
+                delete process.env['FNM_DIR'];
+            } else {
+                process.env['FNM_DIR'] = prevFnm;
+            }
+            if (prevNvm === undefined) {
+                delete process.env['NVM_DIR'];
+            } else {
+                process.env['NVM_DIR'] = prevNvm;
+            }
+        }
+    });
 });

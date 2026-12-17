@@ -12,18 +12,15 @@ function sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-describe('Gateway fencing Redis outage/recovery (integration)', () => {
-    let container: StartedRedisContainer | null = null;
-    let redis: RedisType | null = null;
+const runIntegration = process.env['CI'] === 'true' || process.env['RUN_INTEGRATION_TESTS'] === '1';
+
+describe.runIf(runIntegration)('Gateway fencing Redis outage/recovery (integration)', () => {
+    let container: StartedRedisContainer;
+    let redis: RedisType;
 
     beforeAll(async () => {
-        try {
-            container = await new RedisContainer('redis:8-alpine').start();
-            redis = new _Redis({ host: container.getHost(), port: container.getPort(), maxRetriesPerRequest: 1, retryStrategy: () => null });
-        } catch {
-            container = null;
-            redis = null;
-        }
+        container = await new RedisContainer('redis:8-alpine').start();
+        redis = new _Redis({ host: container.getHost(), port: container.getPort(), maxRetriesPerRequest: 1, retryStrategy: () => null });
     }, 120000);
 
     afterAll(async () => {
@@ -36,7 +33,6 @@ describe('Gateway fencing Redis outage/recovery (integration)', () => {
     }, 60000);
 
     it('demotes leader on Redis renewal uncertainty before split-brain window and allows follower after expiry', async () => {
-        if (!container || !redis) return;
 
         let lost = false;
         const leader = await acquireGlobalLeaderLease(redis as unknown as RedisClient, 'pod-a', 1200, () => {

@@ -59,4 +59,23 @@ describe('FencingTokenManager heartbeat fail-closed', () => {
         expect(onLost).not.toHaveBeenCalled();
         await manager.close();
     });
+
+    it('marks lease lost when a renewal request never resolves', async () => {
+        const redis = makeRedis();
+        redis.eval.mockResolvedValueOnce(1);
+        const manager = new FencingTokenManager(redis as any, {
+            lockKey: 'lock',
+            ttlMs: 3000,
+            counterKey: 'counter'
+        });
+        const onLost = vi.fn();
+        await manager.startHeartbeat('pod-a', 1, onLost);
+
+        redis.eval.mockImplementation(() => new Promise(() => {}));
+        await vi.advanceTimersByTimeAsync(3100);
+
+        expect(manager.isLost()).toBe(true);
+        expect(onLost).toHaveBeenCalledTimes(1);
+        await manager.close();
+    });
 });
