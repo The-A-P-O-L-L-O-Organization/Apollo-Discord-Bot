@@ -69,7 +69,7 @@ jobs:
         uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
 
       - name: Dependency Review
-        uses: actions/dependency-review-action@789feb0d345fabae66e2f42aa6c3e49ff814c35a
+        uses: actions/dependency-review-action@d97f3e68362906bfaac5f3aae155655d0ee17f4b
         with:
           fail-on-severity: high
           deny-licenses: GPL-3.0, AGPL-3.0
@@ -86,7 +86,7 @@ jobs:
           fetch-depth: 0
 
       - name: TruffleHog secrets scan
-        uses: trufflesecurity/trufflehog@9a53ef55949e119aa8a644c91fb22374fb26cffc
+        uses: trufflesecurity/trufflehog@bb97c3e212902236e5e55e19338664673d94f45a
         with:
           extra_args: --only-verified
 
@@ -99,7 +99,7 @@ jobs:
 
       - name: Run OSV Scanner
         id: osv-scan
-        uses: google/osv-scanner-action/osv-scanner-action@d3c1414ded37de590f207572e37a7d180f1d0ef7
+        uses: google/osv-scanner-action/osv-scanner-action@a2b667c3c1f146327c5e3ec33cc24173895ae77e
         with:
           scan-args: |-
             --lockfile=pnpm-lock.yaml
