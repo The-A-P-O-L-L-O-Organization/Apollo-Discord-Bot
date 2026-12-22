@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createQueue, getQueueDefaultJobOptions, JobNames } from '../../../src/queue/queue.js';
+import { closeAll, createQueue, getQueueDefaultJobOptions, JobNames, resolveQueueName } from '../../../src/queue/queue.js';
 
 describe('Queue', () => {
   it('should define job names', () => {
@@ -29,8 +29,14 @@ describe('Queue', () => {
   });
 
   it('should create a queue without redis when disabled', async () => {
-    const q = await createQueue('test-queue', { enabled: false } as unknown as Parameters<typeof createQueue>[1]);
+    const q = await createQueue('test-queue', { enabled: false, prefix: 'apollo' } as unknown as Parameters<typeof createQueue>[1]);
     expect(q).toBeDefined();
-    expect(q.name).toBe('test-queue');
+    expect(q.name).toBe(resolveQueueName('test-queue', { enabled: false, prefix: 'apollo' } as unknown as Parameters<typeof createQueue>[1]));
+    await closeAll();
+  });
+
+  it('should resolve queue names with configured prefix', () => {
+    expect(resolveQueueName('process-command', { prefix: 'apollo' } as unknown as Parameters<typeof createQueue>[1])).toBe('apollo:process-command');
+    expect(resolveQueueName('nsfw:analyze', { prefix: 'apollo' } as unknown as Parameters<typeof createQueue>[1])).toBe('apollo:nsfw:analyze');
   });
 });

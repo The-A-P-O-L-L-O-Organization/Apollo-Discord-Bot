@@ -2,11 +2,14 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"time"
 
 	"connectrpc.com/connect"
+	goredis "github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	interlinkv1 "github.com/the-a-p-o-l-l-o-organization/apollo-discord-bot/services/interlink/gen/go/interlink"
 	"github.com/the-a-p-o-l-l-o-organization/apollo-discord-bot/services/interlink/gen/go/interlink/interlinkv1connect"
@@ -16,6 +19,12 @@ import (
 )
 
 const streamBufferSize = 100
+const deliveryChannel = "interlink:deliver"
+
+type relayMessage struct {
+	Target   string `json:"target"`
+	Envelope string `json:"envelope"`
+}
 
 type Server struct {
 	interlinkv1connect.UnimplementedInterlinkServiceHandler
@@ -23,6 +32,7 @@ type Server struct {
 	registry *registry.Registry
 	verifier *auth.Verifier
 	limiter  *ratelimit.Limiter
+	redis    *goredis.Client
 
 	mu      sync.RWMutex
 	streams map[string]chan *interlinkv1.Envelope
@@ -33,6 +43,7 @@ func NewServer(reg *registry.Registry, verifier *auth.Verifier, limiter *ratelim
 		registry: reg,
 		verifier: verifier,
 		limiter:  limiter,
+		redis:    reg.Client(),
 		streams:  make(map[string]chan *interlinkv1.Envelope),
 	}
 }
@@ -113,9 +124,6 @@ func (s *Server) Connect(ctx context.Context, stream *connect.BidiStream[interli
 		go s.pumpStream(ctx, stream, msgCh, ch)
 	}
 
-	// shutdown detaches the stream, stops the sender, and waits for any
-	// in-flight Send to finish so Send never races handler return
-	// (Send after return panics: "Write called after Handler finished").
 	shutdown := func() error {
 		if msgCh == nil {
 			return nil
@@ -265,26 +273,32 @@ func (s *Server) pumpStream(ctx context.Context, stream *connect.BidiStream[inte
 	}
 }
 
-func (s *Server) handleIncoming(_ context.Context, env *interlinkv1.Envelope) {
+func (s *Server) handleIncoming(ctx context.Context, env *interlinkv1.Envelope) {
 	if env.GetTarget() == "" || env.GetTarget() == "*" {
 		s.broadcast(env)
+		s.publishRelay(ctx, "", env)
 		return
 	}
-	s.sendToBot(env.GetTarget(), env)
+	if !s.sendToBot(env.GetTarget(), env) {
+		s.publishRelay(ctx, env.GetTarget(), env)
+	}
 }
 
-func (s *Server) sendToBot(targetBotID string, env *interlinkv1.Envelope) {
+func (s *Server) sendToBot(targetBotID string, env *interlinkv1.Envelope) bool {
 	s.mu.RLock()
 	ch, ok := s.streams[targetBotID]
-	s.mu.RUnlock()
-
 	if !ok {
-		return
+		s.mu.RUnlock()
+		return false
 	}
 	select {
 	case ch <- env:
+		s.mu.RUnlock()
+		return true
 	default:
+		s.mu.RUnlock()
 		log.Warn().Str("target", targetBotID).Msg("Stream buffer full, dropping message")
+		return true
 	}
 }
 
@@ -300,4 +314,59 @@ func (s *Server) broadcast(env *interlinkv1.Envelope) {
 		default:
 		}
 	}
+}
+
+func (s *Server) publishRelay(ctx context.Context, target string, env *interlinkv1.Envelope) {
+	if s.redis == nil {
+		return
+	}
+	payload, err := protojson.Marshal(env)
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to marshal interlink relay envelope")
+		return
+	}
+	msg, err := json.Marshal(relayMessage{Target: target, Envelope: string(payload)})
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to marshal interlink relay message")
+		return
+	}
+	if err := s.redis.Publish(ctx, deliveryChannel, msg).Err(); err != nil {
+		log.Warn().Err(err).Msg("Failed to publish interlink relay message")
+	}
+}
+
+func (s *Server) StartDeliveryRelay(ctx context.Context) {
+	if s.redis == nil {
+		return
+	}
+	sub := s.redis.Subscribe(ctx, deliveryChannel)
+	go func() {
+		defer func() { _ = sub.Close() }()
+		ch := sub.Channel()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case msg, ok := <-ch:
+				if !ok {
+					return
+				}
+				var relay relayMessage
+				if err := json.Unmarshal([]byte(msg.Payload), &relay); err != nil {
+					log.Warn().Err(err).Msg("Failed to decode interlink relay message")
+					continue
+				}
+				var env interlinkv1.Envelope
+				if err := protojson.Unmarshal([]byte(relay.Envelope), &env); err != nil {
+					log.Warn().Err(err).Msg("Failed to decode interlink relay envelope")
+					continue
+				}
+				if relay.Target == "" || relay.Target == "*" {
+					s.broadcast(&env)
+					continue
+				}
+				s.sendToBot(relay.Target, &env)
+			}
+		}
+	}()
 }

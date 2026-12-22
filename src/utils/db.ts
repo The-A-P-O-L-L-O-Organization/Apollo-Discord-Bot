@@ -1,10 +1,23 @@
 // Unified PG/SQLite interface with adapter pattern
 import { config } from '../config/config.js';
-import { getDb } from '../db/knex.js';
+import { getDb, resolveSqliteDataDir, resolveSqliteFilename, runMigrations } from '../db/knex.js';
+import { decryptFields, encryptFields } from './encryption.js';
+import { SENSITIVE_GUILD_FIELDS, SENSITIVE_USER_FIELDS } from '../db/adapter.js';
 import SqliteDatabase from 'better-sqlite3';
 import { validateGuildData, validateUserData, type GuildConfig, type UserConfig, type GlobalConfig } from '../db/schemas.js';
 
 export type { UserConfig, GuildConfig, GlobalConfig };
+
+let _testMigrationsReady: Promise<void> | null = null;
+async function ensureTestMigrations(): Promise<void> {
+    if (!_testMigrationsReady) {
+        _testMigrationsReady = runMigrations().catch((err: unknown) => {
+            _testMigrationsReady = null;
+            throw err;
+        });
+    }
+    await _testMigrationsReady;
+}
 
 const USE_PG = config.database.type === 'postgres';
 
@@ -50,14 +63,12 @@ async function _initAdapter(): Promise<AdapterHandle> {
     }
 
     const path = (await import('path')).default;
-    const { fileURLToPath } = await import('url');
     const { existsSync, mkdirSync, chmodSync } = await import('fs');
-    const __dirname = path.dirname(fileURLToPath(import.meta.url));
-    const DATA_DIR = path.join(__dirname, '../data');
+    const DATA_DIR = resolveSqliteDataDir();
     if (!existsSync(DATA_DIR)) { mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 }); }
     try { chmodSync(DATA_DIR, 0o700); } catch { /* non-POSIX/unsupported */ }
 
-    const dbPath = path.join(DATA_DIR, 'apollo.db');
+    const dbPath = resolveSqliteFilename();
     const db = new SqliteDatabase(dbPath);
     for (const p of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
         try { if (existsSync(p)) chmodSync(p, 0o600); } catch { /* non-POSIX/unsupported */ }
@@ -96,32 +107,42 @@ export async function getGuildData(store: string, guildId: string): Promise<Guil
     if (USE_PG) { return (await getAdapter() as DbAdapter).getGuildData(store, guildId); }
     const isTest = process.env['NODE_ENV'] === 'test' || process.env['VITEST'] === 'true';
     if (isTest && config.database.type === 'sqlite') {
+        await ensureTestMigrations();
         const db = getDb();
         const row = await db('guild_store')
             .select('data')
             .where({ store, guild_id: guildId })
             .first();
-        try { return validateGuildData(store, row ? JSON.parse(row.data as string) : {}); } catch { return {}; }
+        try {
+            const raw = row ? (JSON.parse(row.data as string) as Record<string, unknown>) : {};
+            const decrypted = await decryptFields(raw, SENSITIVE_GUILD_FIELDS);
+            return validateGuildData(store, decrypted as Record<string, unknown>);
+        } catch { return {}; }
     }
     const { db } = await getAdapter() as { db: SqliteDatabase.Database };
     const row = db.prepare('SELECT data FROM guild_store WHERE store = ? AND guild_id = ?').get(store, guildId) as { data: string } | undefined;
-    return row ? validateGuildData(store, deserialize(row.data)) : {};
+    if (!row) { return {}; }
+    const decrypted = await decryptFields(deserialize(row.data), SENSITIVE_GUILD_FIELDS);
+    return validateGuildData(store, decrypted as Record<string, unknown>);
 }
 
 export async function setGuildData(store: string, guildId: string, data: GuildConfig): Promise<void> {
     if (USE_PG) { return (await getAdapter() as DbAdapter).setGuildData(store, guildId, data); }
+    const validated = validateGuildData(store, data);
+    const encrypted = await encryptFields(validated as Record<string, unknown>, SENSITIVE_GUILD_FIELDS);
     const isTest = process.env['NODE_ENV'] === 'test' || process.env['VITEST'] === 'true';
     if (isTest && config.database.type === 'sqlite') {
+        await ensureTestMigrations();
         const db = getDb();
         await db.raw(
             'INSERT INTO guild_store (store, guild_id, data) VALUES (?, ?, ?) ON CONFLICT(store, guild_id) DO UPDATE SET data = excluded.data',
-            [store, guildId, JSON.stringify(data)]
+            [store, guildId, JSON.stringify(encrypted)]
         );
         return;
     }
     const { db } = await getAdapter() as { db: SqliteDatabase.Database };
     db.prepare('INSERT INTO guild_store (store, guild_id, data) VALUES (?, ?, ?) ON CONFLICT(store, guild_id) DO UPDATE SET data = excluded.data')
-        .run(store, guildId, serialize(data));
+        .run(store, guildId, serialize(encrypted));
 }
 
 export async function updateGuildData(store: string, guildId: string, updater: (data: GuildConfig) => GuildConfig): Promise<GuildConfig> {
@@ -192,10 +213,10 @@ export async function getAllGuildData(store: string): Promise<{ guildId: string;
     if (USE_PG) { return (await getAdapter() as DbAdapter).getAllGuildData(store); }
     const { db } = await getAdapter() as { db: SqliteDatabase.Database };
     const rows = db.prepare('SELECT guild_id, data FROM guild_store WHERE store = ? AND guild_id != ?').all(store, '__global__') as { guild_id: string; data: string }[];
-    return rows.map(r => ({
+    return Promise.all(rows.map(async (r) => ({
         guildId: r.guild_id,
-        data: validateGuildData(store, deserialize(r.data)),
-    }));
+        data: validateGuildData(store, (await decryptFields(deserialize(r.data), SENSITIVE_GUILD_FIELDS)) as Record<string, unknown>),
+    })));
 }
 
 export async function getAllGuildIds(store: string): Promise<string[]> {
@@ -214,14 +235,17 @@ export async function getUserData(store: string, guildId: string, userId: string
     const { db } = await getAdapter() as { db: SqliteDatabase.Database };
     const row = db.prepare('SELECT data FROM guild_user_store WHERE store = ? AND guild_id = ? AND user_id = ?').get(store, guildId, userId) as { data: string } | undefined;
     if (!row) { return undefined; }
-    return validateUserData(store, deserialize(row.data));
+    const decrypted = await decryptFields(deserialize(row.data), SENSITIVE_USER_FIELDS);
+    return validateUserData(store, decrypted as Record<string, unknown>);
 }
 
 export async function setUserData(store: string, guildId: string, userId: string, data: UserConfig): Promise<void> {
     if (USE_PG) { return (await getAdapter() as DbAdapter).setUserData(store, guildId, userId, data); }
+    const validated = validateUserData(store, data);
+    const encrypted = await encryptFields(validated as Record<string, unknown>, SENSITIVE_USER_FIELDS);
     const { db } = await getAdapter() as { db: SqliteDatabase.Database };
     db.prepare('INSERT INTO guild_user_store (store, guild_id, user_id, data) VALUES (?, ?, ?, ?) ON CONFLICT(store, guild_id, user_id) DO UPDATE SET data = excluded.data')
-        .run(store, guildId, userId, serialize(data));
+        .run(store, guildId, userId, serialize(encrypted));
 }
 
 export async function appendToUserArray(store: string, guildId: string, userId: string, item: unknown): Promise<void> {
@@ -249,10 +273,10 @@ export async function getAllUserData(store: string, guildId: string): Promise<{ 
     if (USE_PG) { return (await getAdapter() as DbAdapter).getAllUserData(store, guildId); }
     const { db } = await getAdapter() as { db: SqliteDatabase.Database };
     const rows = db.prepare('SELECT user_id, data FROM guild_user_store WHERE store = ? AND guild_id = ?').all(store, guildId) as { user_id: string; data: string }[];
-    return rows.map(r => ({
+    return Promise.all(rows.map(async (r) => ({
         userId: r.user_id,
-        data: validateUserData(store, deserialize(r.data)),
-    }));
+        data: validateUserData(store, (await decryptFields(deserialize(r.data), SENSITIVE_USER_FIELDS)) as Record<string, unknown>),
+    })));
 }
 
 export async function getData(store: string): Promise<GlobalConfig> {
@@ -261,6 +285,10 @@ export async function getData(store: string): Promise<GlobalConfig> {
 
 export async function setData(store: string, data: GlobalConfig): Promise<void> {
     return setGuildData(store, '__global__', data as GuildConfig);
+}
+
+export async function updateData(store: string, updater: (data: GlobalConfig) => GlobalConfig): Promise<GlobalConfig> {
+    return updateGuildData(store, '__global__', updater);
 }
 
 export function generateId(): string {

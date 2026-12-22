@@ -18,6 +18,7 @@ We use the [MADR format](https://adr.github.io/madr/) (Markdown ADRs).
 | 0009 | Plugin Sandbox Boundary and Deployment Prerequisites | Accepted | 2026-12-15 | 0004 (partial) |
 | 0010 | Production Artifact Integrity Model | Accepted | 2026-12-15 | 0004 (partial) |
 | 0011 | Atomic Leader Lease and Fencing | Accepted | 2026-12-15 | — |
+| 0012 | Interlink Auth Uses HMAC by Default Until Server Verifies JWT | Accepted | 2026-12-17 | — |
 
 ## Process
 

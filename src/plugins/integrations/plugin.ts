@@ -47,14 +47,18 @@ export default class IntegrationsPlugin extends Plugin {
     }
 
     _registerSocketHandlers(): void {
-        this.manager.registerSocketHandler('integrations.add', (_client: unknown, args: unknown) => {
-            const a = args as { type: string };
-            return Promise.resolve({ success: true, message: `Integration added (type: ${a.type})` });
+        this.manager.registerSocketHandler('integrations.add', (_client: unknown, _args: unknown) => {
+            return Promise.resolve({
+                success: false,
+                error: 'Integrations add via socket CLI is not supported. Use the /integration add slash command in Discord.'
+            });
         });
 
-        this.manager.registerSocketHandler('integrations.remove', (_client: unknown, args: unknown) => {
-            const a = args as { id: string };
-            return Promise.resolve({ success: true, message: `Integration ${a.id} removed` });
+        this.manager.registerSocketHandler('integrations.remove', (_client: unknown, _args: unknown) => {
+            return Promise.resolve({
+                success: false,
+                error: 'Integrations remove via socket CLI is not supported. Use the /integration remove slash command in Discord.'
+            });
         });
     }
 }

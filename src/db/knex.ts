@@ -5,14 +5,32 @@ import type { Knex } from 'knex';
 import knex from 'knex';
 import { config } from '../config/config.js';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { existsSync, mkdirSync } from 'fs';
 import { logger } from '../utils/logger.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(__dirname, '../data');
-
 let _db: Knex | null = null;
+
+export function resolveSqliteDataDir(): string {
+    const configured = process.env['APOLLO_DATA_DIR'];
+    if (configured && configured.trim().length > 0) {
+        return path.resolve(configured);
+    }
+    return path.resolve(process.cwd(), 'src', 'data');
+}
+
+export function resolveSqliteFilename(): string {
+    const configured = config.database.sqlite.filename;
+    if (configured && configured.trim().length > 0) {
+        if (path.isAbsolute(configured)) {
+            return configured;
+        }
+        if (configured.startsWith('./') || configured.startsWith('../')) {
+            return path.resolve(process.cwd(), configured);
+        }
+        return path.join(resolveSqliteDataDir(), configured);
+    }
+    return path.join(resolveSqliteDataDir(), 'apollo.db');
+}
 
 export function getDb(): Knex {
     if (_db) { return _db; }
@@ -20,17 +38,20 @@ export function getDb(): Knex {
     const { type, postgres } = config.database;
 
     if (type === 'postgres') {
-        const { host, port, database, user, password, ssl, pool } = postgres;
-        _db = knex({
-            client: 'pg',
-            connection: {
+        const { host, port, database, user, password, ssl, pool, connectionString } = postgres;
+        const connection = connectionString && connectionString.trim().length > 0
+            ? { connectionString, ssl }
+            : {
                 host,
                 port,
                 database,
                 user,
                 password,
                 ssl
-            },
+            };
+        _db = knex({
+            client: 'pg',
+            connection,
             pool,
             migrations: {
                 directory: new URL('./migrations', import.meta.url).pathname,
@@ -55,10 +76,11 @@ export function getDb(): Knex {
                 }
             });
         } else {
-            if (!existsSync(DATA_DIR)) { mkdirSync(DATA_DIR, { recursive: true }); }
+            const dataDir = resolveSqliteDataDir();
+            if (!existsSync(dataDir)) { mkdirSync(dataDir, { recursive: true, mode: 0o700 }); }
             _db = knex({
                 client: 'better-sqlite3',
-                connection: { filename: path.join(DATA_DIR, 'apollo.db') },
+                connection: { filename: resolveSqliteFilename() },
                 useNullAsDefault: true,
                 acquireConnectionTimeout: 10000,
                 pool: { min: 1, max: 1 }, // SQLite: single writer

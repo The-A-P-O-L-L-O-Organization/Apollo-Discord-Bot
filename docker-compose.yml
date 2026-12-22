@@ -98,6 +98,7 @@ services:
       - .env
     environment:
       DB_TYPE: postgres
+      DATABASE_URL: postgresql://apollo:${POSTGRES_PASSWORD:-apollo-dev}@postgres:5432/apollo
       QUEUE_ENABLED: "true"
       RUN_MODE: gateway
       NODE_OPTIONS: --enable-source-maps
@@ -120,11 +121,12 @@ services:
     image: ghcr.io/the-a-p-o-l-l-o-organization/apollo-discord-bot:latest
     profiles: [multi]
     restart: unless-stopped
-    command: ["node", "dist/worker.js"]
+    command: ["node", "dist/index.js"]
     env_file:
       - .env
     environment:
       DB_TYPE: postgres
+      DATABASE_URL: postgresql://apollo:${POSTGRES_PASSWORD:-apollo-dev}@postgres:5432/apollo
       QUEUE_ENABLED: "true"
       RUN_MODE: worker
       NODE_OPTIONS: --enable-source-maps

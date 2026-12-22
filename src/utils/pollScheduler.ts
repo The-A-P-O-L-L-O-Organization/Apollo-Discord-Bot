@@ -1,7 +1,7 @@
 import { logger } from '../utils/logger.js';
 import type { Client, Message } from 'discord.js';
 import { EmbedBuilder } from 'discord.js';
-import { getData, setData } from './db.js';
+import { getData, updateData } from './db.js';
 import { config } from '../config/config.js';
 import { getLockRedis, withLock } from './lock.js';
 import type { GlobalConfig } from '../db/schemas.js';
@@ -41,6 +41,9 @@ interface PollData {
     channelId: string;
     messageId: string;
     endTime: number;
+    claimedAt?: number;
+    claimId?: string;
+    attempts?: number;
 }
 
 interface GuildPollData {
@@ -102,60 +105,45 @@ export function stopPollScheduler(): void {
     }
 }
 
-/**
- * Requeues a poll whose tally failed so a later tick retries it
- * @param guildId - The guild ID
- * @param poll - The poll object
- */
-async function requeuePoll(guildId: string, poll: PollData): Promise<void> {
-    try {
-        const data = await getData('polls') as unknown as Record<string, GuildPollData> | null;
-        const guildData = data?.[guildId];
-        if (!guildData) { return; }
-        guildData.active ??= [];
-        const exists = guildData.active.some(p => p.id === poll.id);
-        if (!exists) {
-            guildData.active.push(poll);
-            await setData('polls', data as unknown as GlobalConfig);
-        }
-    } catch (error) {
-        logger.error({ err: error as Error, msg: '[ERROR] Failed to requeue poll' });
-    }
+const STALE_POLL_CLAIM_MS = 2 * 60 * 1000;
+const MAX_POLL_ATTEMPTS = 5;
+
+function isPollClaimStale(poll: PollData, now: number): boolean {
+    return typeof poll.claimedAt === 'number' && poll.claimedAt > 0 && (now - poll.claimedAt) > STALE_POLL_CLAIM_MS;
 }
 
-/**
- * Checks for expired polls and tallies them
- * @param clientOverride - Optional client for testing
- */
 export async function checkPolls(clientOverride?: Client): Promise<void> {
     const activeClient = clientOverride ?? client;
-    if (!activeClient) {return;}
+    if (!activeClient) { return; }
 
     const startTime = Date.now();
 
     try {
-        const data = await getData('polls');
-        if (!data) {
-            performanceStats.checksPerformed++;
-            performanceStats.lastCheckTime = Date.now() - startTime;
-            performanceStats.totalCheckTime += performanceStats.lastCheckTime;
-            return;
-        }
-
         const now = Date.now();
         const claimed: { guildId: string; poll: PollData }[] = [];
 
-        for (const [guildId, guildData] of Object.entries(data as Record<string, GuildPollData>)) {
-            if (!guildData.active || guildData.active.length === 0) {continue;}
-
-            const expiredPolls = guildData.active.filter(p => p.endTime <= now);
-            if (expiredPolls.length === 0) {continue;}
-
-            guildData.active = guildData.active.filter(p => p.endTime > now);
-            for (const poll of expiredPolls) {
-                claimed.push({ guildId, poll });
+        await updateData('polls', (data: GlobalConfig) => {
+            const store = (data as unknown as Record<string, GuildPollData>) ?? {};
+            for (const [guildId, guildData] of Object.entries(store)) {
+                if (!guildData.active || guildData.active.length === 0) { continue; }
+                guildData.active = guildData.active.map((poll) => {
+                    const next = { ...poll };
+                    const attempts = typeof next.attempts === 'number' ? next.attempts : 0;
+                    const hasActiveClaim = typeof next.claimedAt === 'number' && next.claimedAt > 0 && !isPollClaimStale(next, now);
+                    if (next.endTime <= now && !hasActiveClaim && attempts < MAX_POLL_ATTEMPTS) {
+                        next.claimedAt = now;
+                        next.claimId = `${now}-${Math.random().toString(36).slice(2, 10)}`;
+                        next.attempts = attempts + 1;
+                        claimed.push({ guildId, poll: { ...next } });
+                    } else if (isPollClaimStale(next, now) && attempts < MAX_POLL_ATTEMPTS) {
+                        next.claimedAt = undefined;
+                        next.claimId = undefined;
+                    }
+                    return next;
+                });
             }
-        }
+            return store as unknown as GlobalConfig;
+        });
 
         if (claimed.length === 0) {
             performanceStats.checksPerformed++;
@@ -164,19 +152,36 @@ export async function checkPolls(clientOverride?: Client): Promise<void> {
             return;
         }
 
-        await setData('polls', data);
-
         let tallyCount = 0;
         for (const { guildId, poll } of claimed) {
             const ok = await tallyPoll(activeClient, guildId, poll);
             if (ok) {
+                await updateData('polls', (data: GlobalConfig) => {
+                    const store = (data as unknown as Record<string, GuildPollData>) ?? {};
+                    const guildData = store[guildId];
+                    if (guildData?.active) {
+                        guildData.active = guildData.active.filter((p) => !(p.id === poll.id && p.claimId === poll.claimId));
+                    }
+                    return store as unknown as GlobalConfig;
+                });
                 tallyCount++;
             } else {
-                await requeuePoll(guildId, poll);
+                await updateData('polls', (data: GlobalConfig) => {
+                    const store = (data as unknown as Record<string, GuildPollData>) ?? {};
+                    const guildData = store[guildId];
+                    if (guildData?.active) {
+                        guildData.active = guildData.active.map((p) => {
+                            if (p.id === poll.id && p.claimId === poll.claimId) {
+                                return { ...p, claimedAt: undefined, claimId: undefined };
+                            }
+                            return p;
+                        });
+                    }
+                    return store as unknown as GlobalConfig;
+                });
             }
         }
 
-        // Update performance stats
         performanceStats.checksPerformed++;
         performanceStats.pollsTallied += tallyCount;
         performanceStats.lastCheckTime = Date.now() - startTime;
@@ -185,7 +190,6 @@ export async function checkPolls(clientOverride?: Client): Promise<void> {
         if (tallyCount > 0) {
             logger.info({ msg: `[INFO] Tallied ${tallyCount} poll(s) in ${performanceStats.lastCheckTime}ms` });
         }
-
     } catch (error) {
         performanceStats.errors++;
         logger.error({ err: error as Error, msg: '[ERROR] Poll scheduler error' });

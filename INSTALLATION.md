@@ -170,7 +170,7 @@ pnpm dev
 | `GUILD_ID` | unset | Instant guild command sync for development |
 | `SHARD_COUNT` | `1` | Fixed shard total or `auto`; see sharding section |
 | `PLUGIN_DIR` | `./src/plugins` | Plugin directory root (third-party workers use fail-closed child-process boundary) |
-| `APOLLO_WORKER_SANDBOX` | `none` | Third-party worker sandbox backend (`none`, `bwrap`, `auto`, `process` for explicit local dev only) |
+| `APOLLO_WORKER_SANDBOX` | `none` | Third-party worker sandbox backend (`none`, `bwrap`, `auto`, `process` for explicit local dev only). The official production image does not bundle a verified bwrap + sandbox-helper runtime; third-party plugins are unsupported in that image by default. |
 | `ALLOW_UNSAFE_WORKER_SANDBOX` | unset | `1` allows `process` backend only in non-production local development |
 | `ALLOW_UNSAFE_WORKER_NO_NETNS` | unset | `1` allows bwrap without network namespace isolation only in non-production local development |
 | `REQUIRE_WORKER_CGROUP_LIMITS` | production default | Set to `1` to fail closed when cgroup limits cannot be applied; production fails closed by default |
@@ -214,7 +214,8 @@ pnpm dev
 | `INTERLINK_ENABLED` | `false` | Enables cross-bot RPC plugin |
 | `INTERLINK_GRPC_ADDR` | `http://localhost:50052` | Go relay address |
 | `INTERLINK_AUTH_KEY` | unset | Shared HMAC secret, minimum 32 characters |
-| `INTERLINK_JWT_SECRET` | unset | Per-bot JWT signing secret, minimum 32 characters |
+| `INTERLINK_AUTH_MODE` | `hmac` | Interlink client auth mode. Keep `hmac` (server-supported). `jwt` is explicit opt-in only and is not supported by the current Go interlink server. |
+| `INTERLINK_JWT_SECRET` | unset | Reserved for future end-to-end JWT mode; not used by default when mode is `hmac` |
 | `INTERLINK_JWT_EXPIRY` | `24h` | Token lifetime |
 | `INTERLINK_TLS_CERT` | unset | Client certificate path for mTLS |
 | `INTERLINK_TLS_KEY` | unset | Client key path for mTLS |

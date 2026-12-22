@@ -6,8 +6,8 @@ import { encryptFields, decryptFields } from '../utils/encryption.js';
 import { validateGuildData, validateUserData, validateGlobalData, type GuildConfig, type UserConfig, type GlobalConfig } from './schemas.js';
 
 // Sensitive fields that should be encrypted at rest
-const SENSITIVE_GUILD_FIELDS = ['interlink_api_key', 'webhook_url', 'api_key', 'secret', 'token', 'password'];
-const SENSITIVE_USER_FIELDS = ['access_token', 'refresh_token', 'api_key', 'secret', 'token', 'password'];
+export const SENSITIVE_GUILD_FIELDS = ['interlink_api_key', 'webhook_url', 'api_key', 'secret', 'token', 'password'];
+export const SENSITIVE_USER_FIELDS = ['access_token', 'refresh_token', 'api_key', 'secret', 'token', 'password'];
 
 function deserialize(value: unknown): Record<string, unknown> {
     return typeof value === 'string' ? JSON.parse(value) as Record<string, unknown> : (value as Record<string, unknown>);

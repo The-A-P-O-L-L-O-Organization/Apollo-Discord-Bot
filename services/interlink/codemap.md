@@ -26,7 +26,7 @@ Go ConnectRPC relay for trusted bot-to-bot delivery with at-most-once semantics,
 | `gen/go/interlink/interlinkv1connect/interlink.connect.go` | Generated Go ConnectRPC handlers for the interlink contract (never hand-edit). |
 
 ## Design
-- `main.go` wires flags and environment, zerolog logging, Prometheus `/healthz` and metrics endpoints, Redis registry, rate limiting, auth interceptors, and OTel telemetry.
+- `main.go` wires flags and environment, zerolog logging, Prometheus `/healthz` and metrics endpoints, Redis registry, rate limiting, auth interceptors, OTel telemetry, and a Redis pub/sub delivery relay for cross-replica forwarding attempts.
 - `internal/auth/` enforces HMAC-SHA256 signatures with timestamp skew and nonce replay protection; trust groups require JWT material of at least 32 chars with mTLS and Ed25519 bot identity kept distinct per group.
 - `internal/registry/`, `internal/ratelimit/`, `internal/server/`, and `internal/telemetry/` own presence, per-bot token buckets, Connect handlers, and tracing; `gen/go/` holds generated Protobuf code.
 - Own Go module with multi-stage `Dockerfile` building a static binary onto distroless nonroot, exposing port 50052 with no shell healthcheck.
@@ -36,9 +36,9 @@ Go ConnectRPC relay for trusted bot-to-bot delivery with at-most-once semantics,
 1. Relay starts after `INTERLINK_AUTH_KEY` is validated, connecting to Redis and initializing telemetry.
 2. Bots register with public key, endpoint, and capabilities; heartbeats maintain presence.
 3. `Send`, `Subscribe`, and bidirectional `Connect` move `Envelope` messages between registered bots.
-4. Auth and rate-limit interceptors reject unknown, replayed, skewed, or over-limit traffic; delivery is at-most-once so callers must not assume remote success without confirmation.
+4. Auth and rate-limit interceptors reject unknown, replayed, skewed, or over-limit traffic; delivery is at-most-once. `Send` accepted means accepted for delivery/forwarding attempt, not guaranteed subscriber delivery. Cross-replica forwarding uses best-effort Redis pub/sub; missed subscriber/pubsub delivery can be dropped.
 
 ## Integration
-- Depends on Redis for registry and nonce state plus OTLP and Prometheus endpoints for observability.
+- Depends on Redis for registry, nonce state, and best-effort cross-replica pub/sub delivery relay plus OTLP and Prometheus endpoints for observability.
 - Pairs with `protos/interlink/v1/interlink.proto` and TypeScript clients in `src/generated/`; plain HTTP `/healthz` is probed from the orchestrator side.
 - Runtime configuration comes from `INTERLINK_GRPC_ADDR`, `INTERLINK_REDIS_URL`, `INTERLINK_AUTH_KEY`, rate and burst flags, and OTLP endpoint variables.

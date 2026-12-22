@@ -20,6 +20,7 @@ export interface DatabaseConfig {
         filename: string;
     };
     postgres?: {
+        connectionString?: string;
         host: string;
         port: number;
         database: string;

@@ -446,7 +446,9 @@ if (RUN_MODE === 'worker') {
 
             if (config.database.type === 'postgres') {
                 const pg = config.database.postgres;
-                const connectionString = `postgresql://${encodeURIComponent(pg.user)}:${encodeURIComponent(pg.password)}@${pg.host}:${pg.port}/${pg.database}`;
+                const connectionString = pg.connectionString && pg.connectionString.trim().length > 0
+                    ? pg.connectionString
+                    : `postgresql://${encodeURIComponent(pg.user)}:${encodeURIComponent(pg.password)}@${pg.host}:${pg.port}/${pg.database}`;
                 await validatePostgresPoolMax(pg.pool, connectionString);
             }
 

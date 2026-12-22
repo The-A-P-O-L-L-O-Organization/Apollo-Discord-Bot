@@ -308,7 +308,7 @@ export async function enqueueCommand(_interaction: {
     // Sign job data with HMAC
     const signedData = signJobData(data as unknown as Record<string, unknown>);
 
-    const queue = await createQueue(config.queue.prefix);
+    const queue = await createQueue(config.queue.prefix ? JobNames.PROCESS_COMMAND : JobNames.PROCESS_COMMAND);
     const job = await queue.add(JobNames.PROCESS_COMMAND, signedData, {
         jobId: _interaction.id,
         deduplication: { id: _interaction.id, ttl: 300000 }

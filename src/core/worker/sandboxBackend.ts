@@ -163,7 +163,7 @@ export function resolveSandboxBackend(options: SandboxBackendOptions, deps?: { p
             allowed: false,
             backend: 'none',
             enforced: false,
-            reason: 'no supported worker sandbox backend is configured (set APOLLO_WORKER_SANDBOX=bwrap for OS-enforced isolation, or auto; process is local-dev only with ALLOW_UNSAFE_WORKER_SANDBOX=1)'
+            reason: 'no supported worker sandbox backend is configured (set APOLLO_WORKER_SANDBOX=bwrap for OS-enforced isolation, or auto; process is local-dev only with ALLOW_UNSAFE_WORKER_SANDBOX=1). The official production image does not bundle a verified bwrap + sandbox-helper runtime; third-party plugins are unsupported in that image by default (fail-closed).'
         };
     }
 

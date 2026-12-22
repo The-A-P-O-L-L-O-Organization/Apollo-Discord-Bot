@@ -71,6 +71,7 @@ func main() {
 	defer rateLimiter.Stop()
 
 	srv := server.NewServer(reg, authVerifier, rateLimiter)
+	srv.StartDeliveryRelay(context.Background())
 	mux := http.NewServeMux()
 
 	path, handler := interlinkv1connect.NewInterlinkServiceHandler(

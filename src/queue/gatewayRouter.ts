@@ -67,7 +67,7 @@ export async function queueOrRun<T, R>(
     handler: (_data: T) => Promise<R>
 ): Promise<{ queued: true; jobId: string } | { queued: false; result: R }> {
     if (config.queue.enabled) {
-        const queue = await createQueue(config.queue.prefix);
+        const queue = await createQueue(jobName);
         const job = await queue.add(jobName, data);
         recordQueueEnqueue(config.queue.prefix, jobName);
         logger.info(`[Gateway] Enqueued ${jobName} as job ${job.id}`);

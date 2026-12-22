@@ -52,4 +52,41 @@ describe('safeFetch', () => {
         expect(result.buffer).toEqual(chunk);
         expect(result.contentType).toBe('text/plain');
     });
+
+    it('rejects redirects to private/internal URLs', async () => {
+        const fetchImpl = (async () => ({
+            ok: false,
+            status: 302,
+            statusText: 'Found',
+            headers: { get: (name: string) => name === 'location' ? 'http://127.0.0.1/secret' : null },
+            url: 'https://example.com/start',
+            body: null,
+            arrayBuffer: async () => Buffer.from('')
+        })) as unknown as typeof fetch;
+        await expect(safeFetch('https://example.com/start', { fetchImpl, skipDnsCheck: true }))
+            .rejects.toThrow(/Only HTTPS URLs are allowed|private|internal/i);
+    });
+
+    it('rejects oversized streamed bodies without trusting content-length only', async () => {
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+                controller.enqueue(encoder.encode('hello'));
+                controller.enqueue(encoder.encode('world'));
+                controller.close();
+            }
+        });
+        const fetchImpl = (async () => ({
+            ok: true,
+            status: 200,
+            statusText: 'OK',
+            headers: { get: () => 'application/octet-stream' },
+            url: 'https://example.com/stream',
+            body: stream,
+            arrayBuffer: async () => Buffer.from('helloworld')
+        })) as unknown as typeof fetch;
+        await expect(safeFetch('https://example.com/stream', { maxBytes: 5, fetchImpl, skipDnsCheck: true }))
+            .rejects.toThrow(/exceeds|too large/i);
+    });
+
 });

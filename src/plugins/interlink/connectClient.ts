@@ -146,7 +146,7 @@ export class InterlinkConnectClient {
         this.botId = options.botId ?? config.discord.clientId ?? '';
         this.authKey = options.authKey ?? config.interlink.authKey ?? '';
         this.capabilities = options.capabilities ?? { commands: 'true', events: 'true' };
-        this.useJwt = options.useJwt ?? Boolean(config.interlink.jwtSecret);
+        this.useJwt = options.useJwt ?? process.env['INTERLINK_AUTH_MODE'] === 'jwt';
         if (options.client) {
             this.client = options.client;
             return;

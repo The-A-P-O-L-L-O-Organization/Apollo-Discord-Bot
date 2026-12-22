@@ -4,7 +4,7 @@ import { config } from './config/config.js';
 import { getDb, runMigrations, closeDb } from './db/knex.js';
 import { createAdapter } from './db/adapter.js';
 import { handleJob } from './queue/jobHandler.js';
-import { closeAll as closeQueues } from './queue/queue.js';
+import { closeAll as closeQueues, JobNames, resolveQueueName } from './queue/queue.js';
 import registerProcessCommand from './queue/jobs/processCommand.js';
 import registerNsfwAnalyze from './queue/jobs/nsfwAnalyze.js';
 import { createLogger } from './utils/logger.js';
@@ -26,7 +26,7 @@ import type { WorkerRuntimeConfig } from './types/queue.js';
 
 const logger = createLogger({ component: 'worker' });
 
-let worker: Worker | null = null;
+const workers: Worker[] = [];
 
 export function getWorkerOptions(workerConfig: WorkerRuntimeConfig, connection: RedisType): BullWorkerOptions {
     return {
@@ -36,6 +36,36 @@ export function getWorkerOptions(workerConfig: WorkerRuntimeConfig, connection: 
         limiter: workerConfig.limiter,
         telemetry: getBullMqTelemetry()
     };
+}
+
+async function createWorkerForQueue(queueName: string, connection: RedisType): Promise<Worker> {
+    const worker = new Worker(queueName, async (job: Parameters<typeof handleJob>[0]) => {
+        logger.info(`[Worker] Received job: ${String(job.name)} (${String(job.id)}) on ${queueName}`);
+        const startedAt = performance.now();
+        recordQueueStart(config.queue.prefix, job.name, Math.max(0, Date.now() - job.timestamp) / 1000);
+        try {
+            return await handleJob(job);
+        } finally {
+            recordQueueJobDuration(config.queue.prefix, job.name, performance.now() - startedAt);
+            setWorkerMemory('worker', process.memoryUsage().rss);
+        }
+    }, getWorkerOptions(config.queue.worker, connection));
+
+    worker.on('completed', (job) => {
+        logger.info(`[Worker] Job ${String(job.id)} completed`);
+        recordQueueOutcome(config.queue.prefix, job.name, 'success');
+    });
+
+    worker.on('failed', (job, err) => {
+        logger.error({ err }, `[Worker] Job ${job?.id ? String(job.id) : 'unknown'} failed`);
+        if (job) {
+            const attempts = job.opts.attempts ?? 1;
+            recordQueueOutcome(config.queue.prefix, job.name, job.attemptsMade < attempts ? 'retry' : 'failure');
+        }
+    });
+
+    workers.push(worker);
+    return worker;
 }
 
 export async function startWorker(): Promise<Worker> {
@@ -79,39 +109,19 @@ export async function startWorker(): Promise<Worker> {
     await connection.ping();
     recordRedisOperation('ping', performance.now() - redisStartedAt);
 
-    worker = new Worker(config.queue.prefix, async (job: Parameters<typeof handleJob>[0]) => {
-        logger.info(`[Worker] Received job: ${String(job.name)} (${String(job.id)})`);
-        const startedAt = performance.now();
-        recordQueueStart(config.queue.prefix, job.name, Math.max(0, Date.now() - job.timestamp) / 1000);
-        try {
-            return await handleJob(job);
-        } finally {
-            recordQueueJobDuration(config.queue.prefix, job.name, performance.now() - startedAt);
-            setWorkerMemory('worker', process.memoryUsage().rss);
-        }
-    }, getWorkerOptions(config.queue.worker, connection));
-
-    worker.on('completed', (job) => {
-        logger.info(`[Worker] Job ${String(job.id)} completed`);
-        recordQueueOutcome(config.queue.prefix, job.name, 'success');
-    });
-
-    worker.on('failed', (job, err) => {
-        logger.error({ err }, `[Worker] Job ${job?.id ? String(job.id) : 'unknown'} failed`);
-        if (job) {
-            const attempts = job.opts.attempts ?? 1;
-            recordQueueOutcome(config.queue.prefix, job.name, job.attemptsMade < attempts ? 'retry' : 'failure');
-        }
-    });
+    const commandWorker = await createWorkerForQueue(resolveQueueName(JobNames.PROCESS_COMMAND), connection);
+    await createWorkerForQueue(resolveQueueName(JobNames.NSFW_ANALYZE), connection);
 
     logger.info('[Worker] Ready and waiting for jobs');
-    return worker;
+    return commandWorker;
 }
 
 export async function stopWorker(): Promise<void> {
-    if (worker) {
-        await worker.close();
-        worker = null;
+    while (workers.length > 0) {
+        const w = workers.pop();
+        if (w) {
+            await w.close();
+        }
     }
     setWorkerMemory('worker', process.memoryUsage().rss);
     stopPerformanceMetrics();

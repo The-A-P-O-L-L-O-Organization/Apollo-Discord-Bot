@@ -8,7 +8,7 @@ ConnectRPC inter-bot messaging via the standalone Go relay: registration, 30s he
 | File | Purpose |
 |------|---------|
 | `plugin.ts` | Defines InterlinkPlugin class with registration, heartbeat, and subscribe loop |
-| `connectClient.ts` | ConnectRPC client for the Go relay with HMAC auth and envelope handling |
+| `connectClient.ts` | ConnectRPC client for the Go relay with HMAC auth by default (JWT mode explicit opt-in only; Go server currently verifies HMAC) and envelope handling |
 | `auth.ts` | Issues and verifies JWT interlink tokens with per-bot capabilities |
 | `tls.ts` | Loads TLS certificates from configured cert, key, and CA paths |
 | `validation.ts` | Zod envelope validation helpers with formatted error output |
@@ -18,7 +18,7 @@ Subdirectories: `commands/`, `locales/`.
 
 ## Design
 - Class `InterlinkPlugin` in `plugin.ts` extends `src/core/Plugin.ts`. `onEnable` checks `config.interlink.enabled`, requires `INTERLINK_AUTH_KEY` (warns if missing or shorter than 32 chars), registers via `InterlinkConnectClient`, starts heartbeat and subscribe listener, bridges allowlisted core events, loads commands; `onDisable` aborts listener, clears heartbeat, unregisters, unloads. Idempotent.
-- Trust: shared-key HMAC plus JWT capabilities in `auth.ts`; per-bot source self-asserted; delivery at-most-once (Accepted means accepted by Go service, no redelivery). TLS helpers in `tls.ts`, envelope checks in `validation.ts`, locale extraction in `locale.ts`.
+- Trust: shared-key HMAC transport auth (default; no silent JWT auto-switch) plus JWT capability tokens in `auth.ts`; per-bot source self-asserted; delivery at-most-once (Accepted means accepted for delivery/forwarding attempt, no guaranteed subscriber delivery). TLS helpers in `tls.ts`, envelope checks in `validation.ts`, locale extraction in `locale.ts`.
 - Inbound ping gets best-effort pong; all inbound envelopes re-emit as `interlink:message:<type>` on the core EventBus.
 - i18n namespace `interlink`, locales in `locales/<locale>/common.json` (6 locales, `en-US` canonical, fixed translators, informal `du`).
 - Patterns: Template Method (plugin lifecycle hooks), Pub/Sub (inbound envelopes re-emit as `interlink:message:<type>` on the EventBus), Adapter (`connectClient.ts` adapts the Go relay stream to plugin calls).

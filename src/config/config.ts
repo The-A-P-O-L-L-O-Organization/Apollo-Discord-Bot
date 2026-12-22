@@ -223,9 +223,10 @@ const config = {
     database: {
         type: (getEnv('DB_TYPE') ?? 'sqlite') as 'sqlite' | 'postgres',
         sqlite: {
-            filename: './data/apollo.sqlite'
+            filename: getEnv('SQLITE_PATH') ?? getEnv('SQLITE_FILENAME') ?? 'apollo.db'
         },
         postgres: {
+            connectionString: getEnv('DATABASE_URL') ?? '',
             host: getEnv('DB_HOST') ?? 'localhost',
             port: parseIntSafe(getEnv('DB_PORT'), 5432),
             database: getEnv('DB_NAME') ?? 'apollo',

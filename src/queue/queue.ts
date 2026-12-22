@@ -19,7 +19,6 @@ export type JobName = typeof JobNames[keyof typeof JobNames];
 
 export const queues = new Map<string, Queue | NoopQueue>();
 
-// Custom serializer for BullMQ using msgpackr
 function serializeJobData(data: unknown): Buffer {
     return encode(data);
 }
@@ -46,17 +45,28 @@ interface NoopQueue {
     close: () => Promise<void>;
 }
 
+export function resolveQueuePrefix(queueConfig = config.queue): string {
+    const shardId = process.env['SHARD_ID'] ? parseInt(process.env['SHARD_ID'], 10) : undefined;
+    const isShardWorker = typeof shardId !== 'undefined' && !Number.isNaN(shardId);
+    return isShardWorker
+        ? `${config.shard.queuePrefixBase}:shard-${shardId}`
+        : queueConfig.prefix;
+}
+
+export function resolveQueueName(name: string, queueConfig = config.queue): string {
+    const prefix = resolveQueuePrefix(queueConfig);
+    if (name === prefix || name.startsWith(`${prefix}:`)) {
+        return name;
+    }
+    return `${prefix}:${name}`;
+}
+
 export async function createQueue(name: string, queueConfig = config.queue): Promise<Queue | NoopQueue> {
     if (queues.has(name)) {
         return queues.get(name)!;
     }
 
-    // Determine shard-specific queue prefix
-    const SHARD_ID = process.env['SHARD_ID'] ? parseInt(process.env['SHARD_ID'], 10) : undefined;
-    const IS_SHARD_WORKER = typeof SHARD_ID !== 'undefined' && !isNaN(SHARD_ID);
-    const queuePrefix = IS_SHARD_WORKER
-        ? `${config.shard.queuePrefixBase}:shard-${SHARD_ID}`
-        : config.queue.prefix;
+    const queueName = resolveQueueName(name, queueConfig);
 
     let q: Queue | NoopQueue;
     if (queueConfig.enabled) {
@@ -67,7 +77,6 @@ export async function createQueue(name: string, queueConfig = config.queue): Pro
         });
         await conn.connect();
 
-        // Use type assertion for serializer since it's not in the base QueueOptions
         const queueOptions: QueueOptions = {
             connection: conn,
             defaultJobOptions: getQueueDefaultJobOptions(queueConfig.worker),
@@ -80,10 +89,10 @@ export async function createQueue(name: string, queueConfig = config.queue): Pro
             deserialize: deserializeJobData
         };
 
-        q = new Queue(`${queuePrefix}:${name}`, queueOptions);
+        q = new Queue(queueName, queueOptions);
     } else {
         q = {
-            name,
+            name: queueName,
             _enabled: false,
             add(_jobName: string, _data: unknown, _opts?: unknown) {
                 logger.info(`[Queue] Would add job ${_jobName} (queue disabled)`);

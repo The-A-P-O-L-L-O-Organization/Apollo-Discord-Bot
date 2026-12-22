@@ -183,3 +183,112 @@ func TestSubscribe_ReceivesSend(t *testing.T) {
 	cancel()
 	_ = stream.Close()
 }
+
+func TestSend_CrossReplicaDelivery(t *testing.T) {
+	mr := miniredis.RunT(t)
+	t.Cleanup(mr.Close)
+	shared := goredis.NewClient(&goredis.Options{Addr: mr.Addr(), DisableIdentity: true})
+	t.Cleanup(func() { _ = shared.Close() })
+
+	makeHarness := func() *harness {
+		reg := registry.NewRegistryWithClient(shared)
+		verifier := auth.NewVerifier(testSecret, auth.NewInMemoryNonceStore())
+		limiter := ratelimit.NewLimiter(1000, 1000)
+		srv := NewServer(reg, verifier, limiter)
+		srv.StartDeliveryRelay(context.Background())
+		mux := http.NewServeMux()
+		path, handler := interlinkv1connect.NewInterlinkServiceHandler(
+			srv,
+			connect.WithInterceptors(srv.AuthInterceptor()),
+		)
+		mux.Handle(path, handler)
+		httpSrv := httptest.NewServer(mux)
+		t.Cleanup(httpSrv.Close)
+		t.Cleanup(limiter.Stop)
+		t.Cleanup(func() { _ = reg.Close() })
+		return &harness{server: httpSrv, client: interlinkv1connect.NewInterlinkServiceClient(httpSrv.Client(), httpSrv.URL)}
+	}
+
+	ha := makeHarness()
+	hb := makeHarness()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	subReq := connect.NewRequest(&interlinkv1.SubscribeRequest{BotId: "bot-b"})
+	bodyHash, _ := auth.BodyHash(subReq.Msg)
+	timestamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
+	nonce := auth.GenerateNonce()
+	subReq.Header().Set(auth.AuthHeader, auth.AuthScheme+" "+auth.Sign(testSecret, interlinkv1connect.InterlinkServiceSubscribeProcedure, timestamp, nonce, bodyHash))
+	subReq.Header().Set(auth.TimestampHeader, timestamp)
+	subReq.Header().Set(auth.NonceHeader, nonce)
+
+	received := make(chan string, 1)
+	go func() {
+		stream, err := hb.client.Subscribe(ctx, subReq)
+		if err != nil {
+			return
+		}
+		if stream.Receive() {
+			received <- stream.Msg().GetId()
+		}
+	}()
+
+	time.Sleep(200 * time.Millisecond)
+	sendReq := connect.NewRequest(&interlinkv1.Envelope{
+		Type: "message", Source: "bot-a", Target: "bot-b",
+		Id: "cross-1", Timestamp: time.Now().UnixMilli(), Nonce: auth.GenerateNonce(),
+	})
+	signEnvelope(t, sendReq, interlinkv1connect.InterlinkServiceSendProcedure)
+	if _, err := ha.client.Send(context.Background(), sendReq); err != nil {
+		t.Fatalf("Send failed: %v", err)
+	}
+
+	select {
+	case id := <-received:
+		if id != "cross-1" {
+			t.Fatalf("id = %q", id)
+		}
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for cross-replica delivery")
+	}
+}
+
+func TestSend_NoPanicDuringDetach(t *testing.T) {
+	h := newHarness(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	subReq := connect.NewRequest(&interlinkv1.SubscribeRequest{BotId: "bot-b"})
+	bodyHash, _ := auth.BodyHash(subReq.Msg)
+	timestamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
+	nonce := auth.GenerateNonce()
+	subReq.Header().Set(auth.AuthHeader, auth.AuthScheme+" "+auth.Sign(testSecret, interlinkv1connect.InterlinkServiceSubscribeProcedure, timestamp, nonce, bodyHash))
+	subReq.Header().Set(auth.TimestampHeader, timestamp)
+	subReq.Header().Set(auth.NonceHeader, nonce)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		stream, err := h.client.Subscribe(ctx, subReq)
+		if err != nil {
+			return
+		}
+		for stream.Receive() {
+		}
+	}()
+
+	time.Sleep(100 * time.Millisecond)
+	for i := 0; i < 50; i++ {
+		sendReq := connect.NewRequest(&interlinkv1.Envelope{
+			Type: "message", Source: "bot-a", Target: "bot-b",
+			Id: "race-" + strconv.Itoa(i), Timestamp: time.Now().UnixMilli(), Nonce: auth.GenerateNonce(),
+		})
+		signEnvelope(t, sendReq, interlinkv1connect.InterlinkServiceSendProcedure)
+		_, _ = h.client.Send(context.Background(), sendReq)
+		if i == 10 {
+			cancel()
+		}
+	}
+	<-done
+}

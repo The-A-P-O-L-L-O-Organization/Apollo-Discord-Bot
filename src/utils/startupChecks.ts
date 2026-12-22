@@ -77,21 +77,32 @@ export function assertEncryptionKey(key: string | undefined): void {
         );
     }
 
-    let decoded: Buffer;
-    try {
-        decoded = Buffer.from(key, 'base64');
-    } catch {
+    const segments = key.split(',');
+    if (segments.some((segment) => segment.trim().length === 0)) {
         throw new Error(
-            '[FATAL] ENCRYPTION_KEY is not valid base64. ' +
-            'Generate a 32-byte base64 key (e.g., `openssl rand -base64 32`).'
+            '[FATAL] ENCRYPTION_KEY contains an empty segment. ' +
+            'Provide one or more comma-separated 32-byte base64 keys with the current key first.'
         );
     }
 
-    if (decoded.length !== 32) {
-        throw new Error(
-            `[FATAL] ENCRYPTION_KEY decodes to ${decoded.length} bytes, expected 32. ` +
-            'Generate a 32-byte base64 key (e.g., `openssl rand -base64 32`).'
-        );
+    for (const segment of segments) {
+        const trimmed = segment.trim();
+        let decoded: Buffer;
+        try {
+            decoded = Buffer.from(trimmed, 'base64');
+        } catch {
+            throw new Error(
+                '[FATAL] ENCRYPTION_KEY contains a value that is not valid base64. ' +
+                'Generate 32-byte base64 keys (e.g., `openssl rand -base64 32`).'
+            );
+        }
+
+        if (decoded.length !== 32) {
+            throw new Error(
+                `[FATAL] ENCRYPTION_KEY contains a key that decodes to ${decoded.length} bytes, expected 32. ` +
+                'Generate 32-byte base64 keys (e.g., `openssl rand -base64 32`).'
+            );
+        }
     }
 }
 

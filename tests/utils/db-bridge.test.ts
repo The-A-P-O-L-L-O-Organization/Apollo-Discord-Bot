@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
     appendToGuildArray,
@@ -10,6 +11,7 @@ import {
     setGuildData,
     setUserData
 } from '../../src/utils/db.js';
+import { resolveSqliteDataDir, resolveSqliteFilename } from '../../src/db/knex.js';
 
 describe('DB bridge (utils/db.js)', () => {
     it('should export all expected functions as async', async () => {
@@ -107,5 +109,26 @@ describe('DB bridge (utils/db.js)', () => {
         await setData(store, payload);
 
         await expect(getData(store)).resolves.toEqual(payload);
+    });
+
+    it('resolves sqlite data dir to stable project src/data path by default', () => {
+        const originalDataDir = process.env['APOLLO_DATA_DIR'];
+        const originalSqlitePath = process.env['SQLITE_PATH'];
+        const originalSqliteFilename = process.env['SQLITE_FILENAME'];
+        delete process.env['APOLLO_DATA_DIR'];
+        delete process.env['SQLITE_PATH'];
+        delete process.env['SQLITE_FILENAME'];
+
+        try {
+            const dataDir = resolveSqliteDataDir();
+            const filename = resolveSqliteFilename();
+            expect(dataDir).toBe(path.resolve(process.cwd(), 'src', 'data'));
+            expect(filename).toBe(path.resolve(process.cwd(), 'src', 'data', 'apollo.db'));
+            expect(path.basename(filename)).toBe('apollo.db');
+        } finally {
+            if (originalDataDir === undefined) delete process.env['APOLLO_DATA_DIR']; else process.env['APOLLO_DATA_DIR'] = originalDataDir;
+            if (originalSqlitePath === undefined) delete process.env['SQLITE_PATH']; else process.env['SQLITE_PATH'] = originalSqlitePath;
+            if (originalSqliteFilename === undefined) delete process.env['SQLITE_FILENAME']; else process.env['SQLITE_FILENAME'] = originalSqliteFilename;
+        }
     });
 });

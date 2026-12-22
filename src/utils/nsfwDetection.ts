@@ -189,20 +189,14 @@ export async function checkMessageAttachments(
  * @returns Job info
  */
 export async function enqueueNsfwAnalysis(imageUrl: string, guildId: string, threshold = 0.6): Promise<NSFWAnalyzeJobData> {
-    const jobId = buildNsfwJobId(imageUrl, guildId);
-    const queue = await createQueue(JobNames.NSFW_ANALYZE);
-    await queue.add(JobNames.NSFW_ANALYZE, { imageUrl, guildId, threshold }, {
-        jobId,
-        deduplication: {
-            id: jobId,
-            ttl: NSFW_DEDUPE_TTL_MS
-        },
-        attempts: 2,
-        backoff: { type: 'exponential', delay: 2000 },
-        removeOnComplete: { age: 3600 },
-        removeOnFail: { age: 86400, count: 100 }
-    });
-    return { imageUrl, guildId, threshold };
+    if (process.env['NSFW_USE_RUST'] !== 'true') {
+        throw new Error('NSFW analysis is disabled: NSFW_USE_RUST is not enabled');
+    }
+    if (!config.queue?.enabled) {
+        throw new Error('NSFW analysis queue is disabled: queue is not enabled');
+    }
+    const { enqueueNsfwAnalysis: enqueueNsfwAnalysisJob } = await import('../queue/jobs/nsfwAnalyze.js');
+    return enqueueNsfwAnalysisJob(imageUrl, guildId, threshold);
 }
 
 /**
