@@ -37,7 +37,13 @@ vi.mock('../src/queue/jobHandler.js', () => ({
 }));
 
 vi.mock('../src/queue/queue.js', () => ({
-    closeAll: vi.fn().mockResolvedValue(undefined)
+    closeAll: vi.fn().mockResolvedValue(undefined),
+    resolveQueueName: vi.fn((name: string) => `apollo:${name}`),
+    resolveQueuePrefix: vi.fn(() => 'apollo'),
+    JobNames: {
+        PROCESS_COMMAND: 'process-command',
+        NSFW_ANALYZE: 'nsfw:analyze'
+    }
 }));
 
 vi.mock('../src/queue/jobs/processCommand.js', () => ({
