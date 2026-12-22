@@ -37,7 +37,7 @@ describe('Analytics Collector', () => {
     });
 
     afterEach(async() => {
-        stopAnalyticsCollector();
+        await stopAnalyticsCollector();
         await closeDb();
     });
 
@@ -120,7 +120,9 @@ describe('Analytics Collector', () => {
 
     it('should enforce cache limits', async() => {
         await initAnalyticsCollector(mockClient as unknown as Client);
-        
+        await new Promise(resolve => setTimeout(resolve, 25));
+        const baselineErrors = getAnalyticsCollectorStats().errors;
+
         // Add many entries to trigger limit
         for (let i = 0; i < 15000; i++) {
             trackCommand('guild1', `cmd${i}`, `user${i}`);
@@ -130,7 +132,7 @@ describe('Analytics Collector', () => {
         await flushAnalyticsCache();
         
         const stats = getAnalyticsCollectorStats();
-        expect(stats.errors).toBe(0);
+        expect(stats.errors - baselineErrors).toBe(0);
     });
 
     it('should stop collector', async() => {

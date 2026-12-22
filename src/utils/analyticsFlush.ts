@@ -35,7 +35,7 @@ const performanceStats: PerformanceStats = {
  * Initializes the analytics collector
  * @param {Client} client - Discord client
  */
-export function initAnalyticsCollector(client: Client): void {
+export async function initAnalyticsCollector(client: Client): Promise<void> {
     logger.info('[ANALYTICS] Starting analytics collector...');
 
     // Start the batch write interval
@@ -44,7 +44,7 @@ export function initAnalyticsCollector(client: Client): void {
     }, BATCH_INTERVAL);
 
     // Run cleanup on startup
-    void cleanupOldAnalytics(client);
+    await cleanupOldAnalytics(client);
 
     // Schedule daily cleanup
     setInterval(() => {
@@ -57,17 +57,17 @@ export function initAnalyticsCollector(client: Client): void {
 /**
  * Stops the analytics collector
  */
-export function stopAnalyticsCollector(): void {
+export async function stopAnalyticsCollector(): Promise<void> {
     logger.info('[ANALYTICS] Stopping analytics collector...');
-
-    // Flush any remaining cached data
-    void flushAnalyticsCache();
 
     // Clear the interval
     if (batchIntervalId) {
         clearInterval(batchIntervalId);
         batchIntervalId = null;
     }
+
+    // Flush any remaining cached data
+    await flushAnalyticsCache();
 
     logger.info('[ANALYTICS] Analytics collector stopped');
 }
