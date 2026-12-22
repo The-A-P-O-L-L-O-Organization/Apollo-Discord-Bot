@@ -48,9 +48,9 @@ describe('pollScheduler idempotency', () => {
     beforeEach(() => {
         vi.resetAllMocks();
         store = {};
-        mockUpdateData.mockImplementation(async (_key: string, updater: (data: unknown) => unknown) => {
-            store = updater(structuredClone(store)) as Record<string, unknown>;
-            return store;
+        mockUpdateData.mockImplementation(async (_key: string, updater: (data: any) => any) => {
+            store = updater(structuredClone(store));
+            return store as any;
         });
         mockGetData.mockImplementation(async () => structuredClone(store) as never);
     });
