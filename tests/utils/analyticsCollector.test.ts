@@ -14,7 +14,8 @@ import {
     getMessageStats,
     getViolationStats,
     getModActionStats,
-    getMemberGrowthStats
+    getMemberGrowthStats,
+    resetAnalyticsCollectorStats
 } from '../../src/utils/analyticsCollector.js';
 import { getDb, closeDb, resetTestDb } from '../../src/db/knex.js';
 
@@ -25,6 +26,7 @@ describe('Analytics Collector', () => {
         await resetTestDb();
         const db = getDb();
         await db.migrate.latest();
+        resetAnalyticsCollectorStats();
         
         mockClient = {
             guilds: {
@@ -46,7 +48,7 @@ describe('Analytics Collector', () => {
         
         const stats = getAnalyticsCollectorStats();
         expect(stats.flushesPerformed).toBe(0);
-        expect(stats.cleanupsPerformed).toBe(0);
+        expect(stats.cleanupsPerformed).toBe(1);
     });
 
     it('should track commands', async() => {

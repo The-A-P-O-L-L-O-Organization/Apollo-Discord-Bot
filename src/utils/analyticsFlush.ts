@@ -360,3 +360,13 @@ export function getAnalyticsCollectorStats(): PerformanceStats & {
         uptime: batchIntervalId ? Date.now() - (performanceStats.flushesPerformed * BATCH_INTERVAL) : 0
     };
 }
+
+export function resetAnalyticsCollectorStats(): void {
+    performanceStats.flushesPerformed = 0;
+    performanceStats.cleanupsPerformed = 0;
+    performanceStats.totalFlushTime = 0;
+    performanceStats.totalCleanupTime = 0;
+    performanceStats.recordsProcessed = 0;
+    performanceStats.recordsDeleted = 0;
+    performanceStats.errors = 0;
+}

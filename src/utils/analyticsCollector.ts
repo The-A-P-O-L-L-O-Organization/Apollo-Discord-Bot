@@ -10,7 +10,8 @@ export {
     stopAnalyticsCollector,
     flushAnalyticsCritical,
     flushAnalyticsCache,
-    getAnalyticsCollectorStats
+    getAnalyticsCollectorStats,
+    resetAnalyticsCollectorStats
 } from './analyticsFlush.js';
 export {
     getCommandStats,
