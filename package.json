@@ -107,7 +107,7 @@
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "supertest": "^7.3.2",
-    "syncpack": "^15.3.4",
+    "syncpack": "^15.6.0",
     "testcontainers": "^12.2.2",
     "tsx": "^4.23.15",
     "typescript": "7.0.2",
